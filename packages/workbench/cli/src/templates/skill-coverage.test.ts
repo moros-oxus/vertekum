@@ -35,6 +35,9 @@ const TOKENS_SKILL_MUST_MENTION = [
   // value notation
   'migrate values',
   'colorSpace',
+  // variants that run side by side
+  'version',
+  'behind-set',
 ];
 
 test('the tokens skill names every capability family', () => {

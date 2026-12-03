@@ -130,7 +130,11 @@ test('values convert to Figma types; aliases survive as edges', async () => {
   expect(rounded?.type).toBe('BOOLEAN');
 
   const text = base.variables.find((v) => v.name === 'color/text');
-  expect(text?.alias?.default).toBe('color/accent');
+  // color.accent is overridden by the dark context, so the color-mode collection holds it.
+  expect(text?.alias?.default).toEqual({
+    collection: 'color-mode',
+    name: 'color/accent',
+  });
   // The lossless half rides along.
   expect(text?.source?.$value).toBe('{color.accent}');
 });
@@ -166,7 +170,10 @@ test('a types contributor unfolds a custom type; unknown types notice loudly', a
   const side = base.variables.find(
     (v) => v.name === 'spacing/inset/left-right',
   );
-  expect(side?.alias?.default).toBe('space/gap');
+  expect(side?.alias?.default).toEqual({
+    collection: 'base',
+    name: 'space/gap',
+  });
 
   expect(model.source.notices.some((n) => n.includes("'gradient'"))).toBe(true);
 });

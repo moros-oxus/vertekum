@@ -28,6 +28,8 @@ export interface BuiltComposition {
    * comparing values — kept for direct callers; the exporter always supplies it.
    */
   deps?: ModelDeps;
+  /** Collections that hold one composition's hidden copies — passed through, never merged. */
+  copies?: string[];
 }
 
 /** Stable JSON (sorted keys) — the only comparison of "do these compositions differ?". */
@@ -222,7 +224,10 @@ function mergeCollection(
         if (variable.alias?.[mode] !== undefined) continue;
         variable.alias = {
           ...variable.alias,
-          [mode]: sentinelName(variable.type),
+          [mode]: {
+            collection: NOT_AVAILABLE,
+            name: sentinelName(variable.type),
+          },
         };
         sentinels.add(variable.type);
       }
@@ -347,6 +352,11 @@ export function mergeModels(
     }
     const [first] = parts;
     if (!first) continue;
+    // A composition's own copies: one composition by construction, nothing to merge or say.
+    if (built.some((entry) => entry.copies?.includes(name))) {
+      model.collections.push(first.collection);
+      continue;
+    }
     if (parts.length === 1) {
       notices.push(
         `collection '${name}' comes only from '${first.composition}' — no composition modes`,

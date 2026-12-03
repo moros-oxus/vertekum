@@ -172,7 +172,10 @@ test("$root never reaches a name: the group's own value is named by the group", 
   const text = m.collections
     .find((c) => c.name === 'core')
     ?.variables.find((v) => v.name === 'text');
-  expect(text?.alias?.default).toBe('steel');
+  expect(text?.alias?.default).toEqual({
+    collection: 'palette',
+    name: 'steel',
+  });
 });
 
 test('sources name the file each mode came from', async () => {
@@ -209,6 +212,7 @@ test('a style member authored as a reference carries the VALUE, and the binding'
     property: 'font-family',
     value: 'Inter, sans-serif',
     variable: 'font/sans',
+    collection: 'core',
   });
   expect(body?.properties.find((p) => p.property === 'font-size')?.value).toBe(
     '8px',
@@ -228,9 +232,13 @@ test('a variable one brand lacks aliases NOT_AVAILABLE of its type in that brand
   const gutter = palette?.variables.find((v) => v.name === 'gutter');
   // brand-a keeps its value; brand-b's mode aliases the sentinel of the variable's type.
   expect(teal?.valuesByMode['brand-a']).toBeDefined();
-  expect(teal?.alias).toEqual({ 'brand-b': 'NOT_AVAILABLE/COLOR' });
+  expect(teal?.alias).toEqual({
+    'brand-b': { collection: 'NOT_AVAILABLE', name: 'NOT_AVAILABLE/COLOR' },
+  });
   expect(teal?.sources).toEqual({ 'brand-a': 'brand-a/light' });
-  expect(gutter?.alias).toEqual({ 'brand-b': 'NOT_AVAILABLE/FLOAT' });
+  expect(gutter?.alias).toEqual({
+    'brand-b': { collection: 'NOT_AVAILABLE', name: 'NOT_AVAILABLE/FLOAT' },
+  });
 
   // The sentinels exist — only the types used — and the marker names them.
   const sentinel = m.collections.find((c) => c.name === 'NOT_AVAILABLE');
@@ -297,6 +305,7 @@ test('a style whose brands differ only in a member it binds is shared, bound to 
     property: 'font-family',
     value: 'Inter, sans-serif', // the first composition's plain value
     variable: 'font/sans',
+    collection: 'palette',
   });
   expect(m.source.notices.join('\n')).not.toMatch(/style 'body'/);
 });
@@ -339,6 +348,7 @@ test('a line height through a brand file is translated to px and bound, so the s
     property: 'line-height',
     value: '12px', // 8px × 1.5, the first composition's
     variable: 'leading/body',
+    collection: 'palette',
   });
   const leading = m.collections
     .flatMap((c) => c.variables)
@@ -532,6 +542,7 @@ test('semantic: a size child aliasing a dimension primitive binds, typed FLOAT',
     property: 'font-size',
     value: '56px',
     variable: 'display/size',
+    collection: 'theme',
   });
   expect(variableOf(m, 'display/size')?.type).toBe('FLOAT');
   expect(variableOf(m, 'display/weight')?.type).toBe('FLOAT');
@@ -548,6 +559,7 @@ test('semantic: the line height is size × multiplier in px, rounded to 2 decima
     property: 'line-height',
     value: '68px', // 56 × 1.2143 = 68.0008
     variable: 'display/leading',
+    collection: 'theme',
   });
   const leading = variableOf(m, 'display/leading');
   expect(leading?.type).toBe('FLOAT');
@@ -591,6 +603,7 @@ test('semantic: one line-height token under styles of different sizes stays a mu
     property: 'line-height',
     value: 1.2143,
     variable: 'display/leading',
+    collection: 'theme',
   });
   expect(
     Object.values(variableOf(m, 'display/leading')?.valuesByMode ?? {}),
@@ -639,13 +652,13 @@ test('semantic: a line-height child aliasing a shared token is materialized, not
   );
 });
 
-test('semantic: the model is a valid draft.06 model', async () => {
+test('semantic: the model is a valid draft.07 model', async () => {
   const m = await model(
     semantic((files) =>
       override(files, 'brand-b', 'leading', { $type: 'number', $value: 1.3 }),
     ),
   );
-  expect(m.version).toBe('draft.06');
+  expect(m.version).toBe('draft.07');
   const AjvModule = await import('ajv/dist/2020.js');
   const Ajv = (AjvModule.default ?? AjvModule) as unknown as new (
     options: object,
@@ -669,5 +682,5 @@ test('a reference that does not resolve in the composition is typed from its raw
     }),
     ['brand-a'],
   );
-  expect(m.version).toBe('draft.06');
+  expect(m.version).toBe('draft.07');
 });

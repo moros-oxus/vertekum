@@ -21,7 +21,9 @@ const model: FigmaModel = {
           name: 'color/text',
           type: 'COLOR',
           valuesByMode: { default: { r: 1, g: 0, b: 0, a: 1 } },
-          alias: { default: 'color/accent' },
+          alias: {
+            default: { collection: 'color-mode', name: 'color/accent' },
+          },
           scopes: [],
           codeSyntax: {},
         },
@@ -50,7 +52,12 @@ const model: FigmaModel = {
       name: 'typography/body',
       properties: [
         { property: 'font-size', value: '16px' },
-        { property: 'font-weight', value: 400, variable: 'font/regular' },
+        {
+          property: 'font-weight',
+          value: 400,
+          variable: 'font/regular',
+          collection: 'base',
+        },
       ],
       source: { $type: 'typography', $value: {} },
     },

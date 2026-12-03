@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "vertekum:figma-model/draft.06",
+  "$id": "vertekum:figma-model/draft.07",
   "title": "Figma-shaped model",
-  "description": "A resolved view of one or more compositions in Figma's vocabulary: collections with modes, variables with per-mode values and alias edges, and styles. Version draft.06 — the version names this contract shape, not the tokens a document holds.",
+  "description": "A resolved view of one or more compositions in Figma's vocabulary: collections with modes, variables with per-mode values and alias edges, and styles. Version draft.07 — the version names this contract shape, not the tokens a document holds.",
   "type": "object",
   "required": ["version", "source", "collections", "styles"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": "draft.06" },
+    "version": { "const": "draft.07" },
     "source": {
       "type": "object",
       "required": ["compositions", "generator", "notices"],
@@ -57,6 +57,7 @@
           },
           "modeSources": {
             "type": "object",
+            "description": "Where each mode came from: present on a collection merged from several compositions, and on a collection that holds one composition's copies.",
             "additionalProperties": {
               "type": "object",
               "required": ["composition"],
@@ -92,8 +93,17 @@
                 },
                 "variable": {
                   "type": "string",
-                  "description": "The variable this member references (it exists in the model). A design tool binds it when the property takes that variable's type; letter-spacing and line-height bind only when the value is px."
+                  "description": "The variable this member references (it exists in the model, in `collection`). A design tool binds it when the property takes that variable's type; letter-spacing and line-height bind only when the value is px."
+                },
+                "collection": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The collection holding `variable` — a name can exist in more than one. Present exactly when `variable` is."
                 }
+              },
+              "dependentRequired": {
+                "variable": ["collection"],
+                "collection": ["variable"]
               }
             }
           },
@@ -137,7 +147,12 @@
         },
         "alias": {
           "type": "object",
-          "additionalProperties": { "type": "string" }
+          "description": "Per mode, the variable this mode aliases — named with its collection, since a name can exist in more than one. An alias wins over the value for that mode.",
+          "additionalProperties": { "$ref": "#/$defs/reference" }
+        },
+        "hiddenFromPublishing": {
+          "const": true,
+          "description": "Kept out of a published library: an internal copy that another variable aliases (a modifier's decision behind a set's variable). Absent = published."
         },
         "source": { "$ref": "#/$defs/source" },
         "deprecated": {
@@ -153,6 +168,15 @@
           "type": "object",
           "additionalProperties": { "type": "string" }
         }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "required": ["collection", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "collection": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 }
       }
     },
     "source": {

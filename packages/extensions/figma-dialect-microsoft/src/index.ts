@@ -49,7 +49,7 @@ function hex(value: unknown): string {
 function tokenNode(variable: FigmaVariable, mode: string): object | undefined {
   const alias = variable.alias?.[mode];
   if (alias !== undefined) {
-    return { $value: `{${alias.replaceAll('/', '.')}}` };
+    return { $value: `{${alias.name.replaceAll('/', '.')}}` };
   }
   const value = variable.valuesByMode[mode] ?? variable.valuesByMode.default;
   if (value === undefined) return undefined;
@@ -72,7 +72,16 @@ function styleVariables(styles: FigmaStyle[]): FigmaVariable[] {
       name: `${style.name}/${property.property}`,
       type: 'STRING' as const,
       valuesByMode: { default: String(property.value) },
-      ...(property.variable ? { alias: { default: property.variable } } : {}),
+      ...(property.variable && property.collection
+        ? {
+            alias: {
+              default: {
+                collection: property.collection,
+                name: property.variable,
+              },
+            },
+          }
+        : {}),
       scopes: [],
       codeSyntax: {},
     })),

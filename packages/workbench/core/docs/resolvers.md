@@ -102,3 +102,48 @@ An export target names a resolver by name — `composition: 'default'` selects
 exporter's `base` and every non-default modifier context as a variant, so the exporter
 receives the whole theme at once — see [export](./export.md#composition). A target with
 no `composition` is **flat**: all tokens, no resolution.
+
+## Variants that run side by side
+
+Some variants of a theme share a site, or a page, with the theme they vary: a marketing
+**sub-theme** that restyles a few tokens, or a **version** of a brand's theme rolled out
+alongside the current one while pages move over. Model each as a **modifier** using the
+*override* pattern:
+
+- its default context loads nothing, so the default selection is the theme as it is;
+- each other context loads only the files that change, holding only the paths they
+  change.
+
+```json
+"modifiers": {
+  "version": {
+    "contexts": {
+      "v1": [],
+      "v2": [{ "$ref": "acme/v2/theme.json" }, { "$ref": "acme/v2/palette.json" }]
+    },
+    "default": "v1"
+  }
+},
+"resolutionOrder": [
+  { "$ref": "#/sets/core" },
+  { "$ref": "#/sets/theme" },
+  { "$ref": "#/modifiers/version" }
+]
+```
+
+A context is selected per subtree at runtime, like any other modifier, so v1 and v2 can sit
+on one page. A fix to the default sets reaches every context that doesn't override the
+path.
+
+**Not** a copied resolver (a second composition whose files drift from the first) and
+**not** a branch or a separate package line (every shared fix cherry-picked twice). Choose
+a separate composition only when the variant never shares a page with the theme it
+varies.
+
+**Retiring a version:** move each `v2` file's tokens into the default sets, replacing the
+v1 values, then remove the modifier. The default selection now resolves to what `v2` did.
+
+**For Figma**, set the modifier's overrides to `behind-set` in the Figma exporter's options
+(`@vertekum/ext-export-figma`). Design files stay bound to the set's variables while the
+version rolls out and after it retires, because a new override, or a retired modifier,
+never moves a variable.

@@ -1,5 +1,5 @@
 {
-  "version": "draft.06",
+  "version": "draft.07",
   "source": {
     "target": "figma",
     "compositions": [
@@ -17,7 +17,7 @@
         "COLOR": "NOT_AVAILABLE/COLOR"
       }
     },
-    "fingerprint": "sha256:d02f556b7fa8e073050fe6828253566a28b367be435f7cac185504d99ed89321"
+    "fingerprint": "sha256:e0347a95baeefc11bb1f02e287d113c8f10c77b892fd128faf0b98dbe4c7d65a"
   },
   "collections": [
     {
@@ -212,7 +212,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -424,8 +427,14 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "acme": "anchor/brand",
-            "globex": "anchor/brand"
+            "acme": {
+              "collection": "palette",
+              "name": "anchor/brand"
+            },
+            "globex": {
+              "collection": "palette",
+              "name": "anchor/brand"
+            }
           },
           "sources": {
             "acme": "acme/palette",
@@ -752,8 +761,14 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "acme": "anchor/neutral",
-            "globex": "anchor/neutral"
+            "acme": {
+              "collection": "palette",
+              "name": "anchor/neutral"
+            },
+            "globex": {
+              "collection": "palette",
+              "name": "anchor/neutral"
+            }
           },
           "sources": {
             "acme": "acme/palette",
@@ -901,7 +916,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -934,7 +952,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -967,7 +988,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -1000,7 +1024,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -1033,7 +1060,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -1054,8 +1084,14 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "acme": "anchor/berry",
-            "globex": "NOT_AVAILABLE/COLOR"
+            "acme": {
+              "collection": "palette",
+              "name": "anchor/berry"
+            },
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           },
           "sources": {
             "acme": "acme/palette"
@@ -1091,7 +1127,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -1124,7 +1163,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         },
         {
@@ -1157,7 +1199,10 @@
             "acme": "acme/palette"
           },
           "alias": {
-            "globex": "NOT_AVAILABLE/COLOR"
+            "globex": {
+              "collection": "NOT_AVAILABLE",
+              "name": "NOT_AVAILABLE/COLOR"
+            }
           }
         }
       ],
@@ -1208,9 +1253,18 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "acme/standard": "color/brand/300",
-            "acme/vivid": "color/neutral/300",
-            "globex/standard": "color/brand/300"
+            "acme/standard": {
+              "collection": "palette",
+              "name": "color/brand/300"
+            },
+            "acme/vivid": {
+              "collection": "palette",
+              "name": "color/neutral/300"
+            },
+            "globex/standard": {
+              "collection": "palette",
+              "name": "color/brand/300"
+            }
           },
           "sources": {
             "acme/standard": "acme/sub-theme/standard",
@@ -1248,9 +1302,18 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "acme/standard": "color/brand/500",
-            "acme/vivid": "color/neutral/500",
-            "globex/standard": "color/brand/500"
+            "acme/standard": {
+              "collection": "palette",
+              "name": "color/brand/500"
+            },
+            "acme/vivid": {
+              "collection": "palette",
+              "name": "color/neutral/500"
+            },
+            "globex/standard": {
+              "collection": "palette",
+              "name": "color/brand/500"
+            }
           },
           "sources": {
             "acme/standard": "acme/sub-theme/standard",
@@ -1288,9 +1351,18 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "acme/standard": "color/brand/700",
-            "acme/vivid": "color/neutral/700",
-            "globex/standard": "color/brand/700"
+            "acme/standard": {
+              "collection": "palette",
+              "name": "color/brand/700"
+            },
+            "acme/vivid": {
+              "collection": "palette",
+              "name": "color/neutral/700"
+            },
+            "globex/standard": {
+              "collection": "palette",
+              "name": "color/brand/700"
+            }
           },
           "sources": {
             "acme/standard": "acme/sub-theme/standard",
@@ -1345,8 +1417,14 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "light": "color/neutral/100",
-            "dark": "color/neutral/900"
+            "light": {
+              "collection": "palette",
+              "name": "color/neutral/100"
+            },
+            "dark": {
+              "collection": "palette",
+              "name": "color/neutral/900"
+            }
           },
           "sources": {
             "light": "scheme/light",
@@ -1377,8 +1455,14 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "light": "color/neutral/900",
-            "dark": "color/neutral/100"
+            "light": {
+              "collection": "palette",
+              "name": "color/neutral/900"
+            },
+            "dark": {
+              "collection": "palette",
+              "name": "color/neutral/100"
+            }
           },
           "sources": {
             "light": "scheme/light",
@@ -1409,8 +1493,14 @@
           "scopes": [],
           "codeSyntax": {},
           "alias": {
-            "light": "accent/700",
-            "dark": "accent/300"
+            "light": {
+              "collection": "sub-theme",
+              "name": "accent/700"
+            },
+            "dark": {
+              "collection": "sub-theme",
+              "name": "accent/300"
+            }
           },
           "sources": {
             "light": "scheme/light",

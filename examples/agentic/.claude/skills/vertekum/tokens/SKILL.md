@@ -61,6 +61,20 @@ npx vertekum set add <name>               # a set is a FILE; also: set remove
   (`"$deprecated": "Use {color.primary}"`, on a token or a whole group); remove it in a later
   release. `check` warns `token/deprecated-reference` on every live use — move those first.
 
+## Variants that run side by side
+
+When a brand needs a **sub-theme** or a **new version of its theme** (a v2) that ships alongside
+the current one, on the same site or page, add a **modifier** to its resolver using the override
+pattern: the default context (`v1`, `standard`) loads nothing, and each other context (`v2`) loads
+only the files that change, holding only the paths they change.
+
+- **Not** a copied resolver, and **not** a branch or a separate package line: both duplicate
+  every shared fix. A separate composition is right only when the variant never shares a page.
+- **Figma:** set the modifier to `behind-set` in the figma target's options
+  (`modifiers: { version: { overrides: 'behind-set' } }`), so design files never re-bind.
+- **Retiring a version:** move its files' tokens into the default sets, then remove the modifier.
+- Adding a modifier, or a context, is a structural decision: propose it before making it.
+
 ## The vocabulary says what you may not do
 
 A project may bind **schemas** to its token files (`describe` lists the bindings). A schema is a

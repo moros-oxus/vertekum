@@ -17,6 +17,7 @@ export {
   MODEL_VERSION,
   type ModelDeps,
   type TypeContributor,
+  type VariableRef,
 } from './model';
 
 export const figmaManifest = {

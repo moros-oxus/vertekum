@@ -25,7 +25,10 @@ test('the figma exporter emits the model and all three dialect strategies', asyn
   const text = model.collections[0].variables.find(
     (v: { name: string }) => v.name === 'color/text',
   );
-  expect(text.alias.default).toBe('color/accent');
+  expect(text.alias.default).toEqual({
+    collection: 'color-mode',
+    name: 'color/accent',
+  });
   expect(model.styles[0].kind).toBe('text');
 
   // One manifest per strategy family; split-files fans out per context.

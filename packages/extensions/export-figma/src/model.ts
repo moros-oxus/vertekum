@@ -25,11 +25,17 @@ import {
  * release or token content. `draft.NN` while the shape is unstable; `YYYY.MM` once declared stable.
  * The schema is closed, so ANY shape change — an added optional field included — takes a new
  * version, as does a change in what a field's values MEAN (draft.06: a line-height variable holds
- * px). A version is spent when a package releases it.
+ * px; draft.07: references name their collection). A version is spent when a package releases it.
  */
-export const MODEL_VERSION = 'draft.06';
+export const MODEL_VERSION = 'draft.07';
 
 export type FigmaType = 'COLOR' | 'FLOAT' | 'STRING' | 'BOOLEAN';
+
+/** A variable named with its collection — a name can exist in more than one. */
+export interface VariableRef {
+  collection: string;
+  name: string;
+}
 
 export interface FigmaVariable {
   /** Slash-joined token path — Figma's grouping separator. */
@@ -37,8 +43,8 @@ export interface FigmaVariable {
   type: FigmaType;
   /** Figma-typed value per mode: COLOR `{r,g,b,a}` floats, FLOAT unitless px, string, boolean. */
   valuesByMode: Record<string, unknown>;
-  /** Per-mode alias target (slash name). An alias wins over the value for that mode. */
-  alias?: Record<string, string>;
+  /** Per-mode alias target, with its collection. An alias wins over the value for that mode. */
+  alias?: Record<string, VariableRef>;
   /** The authored DTCG notation, verbatim — the lossless half. */
   source?: { $type: string; $value: unknown };
   /**
@@ -48,6 +54,11 @@ export interface FigmaVariable {
   sources?: Record<string, string>;
   /** DTCG `$deprecated`: the reason, or `""` when none was given. Absent = not deprecated. */
   deprecated?: string;
+  /**
+   * Kept out of a published library: an internal copy another variable aliases (a modifier's
+   * decision behind a set's variable). Absent = published.
+   */
+  hiddenFromPublishing?: true;
   /** Reserved: nothing populates these yet; the schema keeps their seat. */
   scopes: string[];
   codeSyntax: Record<string, string>;
@@ -71,6 +82,8 @@ export interface FigmaStyleProperty {
   value: unknown;
   /** Bound member variable (slash name), when the member was authored as a reference. */
   variable?: string;
+  /** The collection holding `variable` — present exactly when `variable` is. */
+  collection?: string;
 }
 
 export interface FigmaStyle {
@@ -135,6 +148,12 @@ export interface BuildModelOptions {
    * composition's resolver alone.
    */
   claimed?: Map<string, string>;
+  /**
+   * Modifiers whose overrides stay BEHIND the set's variable: the set keeps the variable (aliased
+   * per composition into the modifier's hidden copy), and the modifier emits one collection per
+   * composition, `<modifier>/<composition>`.
+   */
+  behindSet?: Set<string>;
 }
 
 /**
@@ -331,9 +350,13 @@ export function claimsOf(
   resolver: ExporterInput['resolver'],
   tokens: Token[],
   notices: string[],
+  behindSet: ReadonlySet<string> = new Set(),
 ): Map<string, string> {
   const claimed = new Map<string, string>();
-  for (const [path, owners] of modifierOwners(resolver, tokens)) {
+  for (const [path, all] of modifierOwners(resolver, tokens)) {
+    // A behind-set modifier never claims: its paths stay with their set.
+    const owners = all.filter((o) => !behindSet.has(o));
+    const behind = all.filter((o) => behindSet.has(o));
     const winner = owners[owners.length - 1];
     if (winner === undefined) continue;
     claimed.set(path, winner);
@@ -342,16 +365,29 @@ export function claimsOf(
         `'${path}' is overridden by ${owners.map((o) => `'${o}'`).join(' and ')} — modelled under '${winner}', resolved last`,
       );
     }
+    if (behind.length > 0) {
+      notices.push(
+        `'${path}' is overridden by '${winner}' and by ${behind.map((o) => `'${o}'`).join(' and ')} (behind the set) — modelled under '${winner}'; ${behind.length === 1 ? 'its' : 'their'} values can't appear`,
+      );
+    }
   }
   return claimed;
+}
+
+/** The hidden collection of a behind-set modifier's copies, for one composition. */
+export function copyCollectionName(
+  modifier: string,
+  composition: string | undefined,
+): string {
+  return composition ? `${modifier}/${composition}` : modifier;
 }
 
 type Bundle = Map<string, Token>;
 
 /** A line-height token's variable, translated to px. */
 interface LineHeight {
-  /** px per mode, 2 decimals. */
-  byMode: Map<string, number>;
+  /** px in a bundle, 2 decimals — undefined when it isn't well-defined there. */
+  at: (bundle: Bundle) => number | undefined;
   /** px in the default bundle — the style's plain value. */
   plain: number;
   /** The text styles whose `lineHeight` references the token (their font size is a dependency). */
@@ -450,14 +486,12 @@ function lineHeights(
       );
       continue;
     }
-    const byMode = new Map<string, number>();
     let why: string | undefined;
-    for (const { mode, bundle } of modes) {
+    for (const { bundle } of modes) {
       const size = sizeIn(styles, bundle);
       const multiplier = resolved(token, bundle);
       if (typeof size === 'string') why = size;
       else if (typeof multiplier !== 'number') why = "isn't a number";
-      else byMode.set(mode, round2(size * multiplier));
       if (why !== undefined) break;
     }
     if (why !== undefined) {
@@ -466,7 +500,14 @@ function lineHeights(
     }
     const multiplier = resolved(token, base);
     if (typeof multiplier !== 'number') continue;
-    out.set(key, { byMode, plain: round2(baseSize * multiplier), styles });
+    const at = (bundle: Bundle): number | undefined => {
+      const size = sizeIn(styles, bundle);
+      const held = resolved(token, bundle);
+      return typeof size === 'number' && typeof held === 'number'
+        ? round2(size * held)
+        : undefined;
+    };
+    out.set(key, { at, plain: round2(baseSize * multiplier), styles });
   }
   return out;
 }
@@ -491,7 +532,7 @@ export async function buildModel(
 export async function buildModelWithDeps(
   input: ExporterInput,
   options: BuildModelOptions = {},
-): Promise<{ model: FigmaModel; deps: ModelDeps }> {
+): Promise<{ model: FigmaModel; deps: ModelDeps; copies: string[] }> {
   const notices: string[] = [];
   const deps: ModelDeps = new Map();
   const model: FigmaModel = {
@@ -531,15 +572,95 @@ export async function buildModelWithDeps(
 
   // Ownership by structure: the caller's cross-composition decision, else this resolver's own.
   // A path claimed by a modifier this composition doesn't declare stays with its set here.
+  const behindSet = options.behindSet ?? new Set<string>();
   const claimed = new Map(
     [
-      ...(options.claimed ?? claimsOf(input.resolver, input.tokens, notices)),
+      ...(options.claimed ??
+        claimsOf(input.resolver, input.tokens, notices, behindSet)),
     ].filter(([, modifier]) => modifier in input.resolver.modifiers),
   );
 
-  // First pass — every variable that will exist (name → type), so alias edges and style
-  // bindings can check their targets.
-  const variableNames = new Map<string, FigmaType>();
+  // Behind-set ownership, per path in this composition: the behind-set modifiers whose context
+  // files define it, in resolution order. Only for paths no plain modifier claims.
+  const behindOwners = new Map<string, string[]>();
+  if (behindSet.size > 0) {
+    for (const [path, owners] of modifierOwners(input.resolver, input.tokens)) {
+      if (claimed.has(path)) continue;
+      const list = owners.filter(
+        (o) => behindSet.has(o) && o in input.resolver.modifiers,
+      );
+      if (list.length > 0) behindOwners.set(path, list);
+    }
+  }
+  const copyOf = (modifier: string) =>
+    copyCollectionName(modifier, options.composition);
+  const copyNames = new Set(
+    [...behindSet]
+      .filter((m) => m in input.resolver.modifiers)
+      .map((m) => copyOf(m)),
+  );
+  // The paths each file defines — which context of a modifier overrides a path.
+  const pathsOfFile = new Map<string, Set<string>>();
+  for (const token of input.tokens) {
+    const file = token.set ?? 'tokens';
+    const paths = pathsOfFile.get(file) ?? new Set<string>();
+    paths.add(token.path.join('.'));
+    pathsOfFile.set(file, paths);
+  }
+  const overrides = (modifier: string, context: string, path: string) =>
+    (
+      (input.resolver.modifiers[modifier]?.contexts?.[context] ?? []) as Array<{
+        $ref?: unknown;
+      }>
+    ).some(
+      (source) =>
+        typeof source.$ref === 'string' &&
+        pathsOfFile.get(source.$ref.replace(/\.json$/, ''))?.has(path),
+    );
+
+  // Which set's collection a file's tokens land in (the first set listing it).
+  const setOfFile = new Map<string, string>();
+  for (const [setName, set] of Object.entries(input.resolver.sets)) {
+    for (const source of set.sources ?? []) {
+      const file = String((source as { $ref?: string }).$ref ?? '').replace(
+        /\.json$/,
+        '',
+      );
+      if (!setOfFile.has(file)) setOfFile.set(file, setName);
+    }
+  }
+  /**
+   * The collection holding a path's PUBLIC variable — what a reference to it names: its claiming
+   * modifier's, else its set's. A path no collection holds has no variable.
+   */
+  const collectionOf = (path: string): string | undefined => {
+    const claim = claimed.get(path);
+    if (claim !== undefined) return claim;
+    const held = basePaths.get(path);
+    const set = held ? setOfFile.get(held.set ?? '') : undefined;
+    if (set !== undefined) return set;
+    // A path only behind-set contexts define has no set variable: its copy is public.
+    const behind = behindOwners.get(path);
+    const last = behind?.[behind.length - 1];
+    return last !== undefined ? copyOf(last) : undefined;
+  };
+  /** Whether a path's set variable stays and aliases a copy (a set defines it). */
+  const staysBehind = (path: string): boolean => {
+    if (!behindOwners.has(path)) return false;
+    const held = basePaths.get(path);
+    return held !== undefined && setOfFile.has(held.set ?? '');
+  };
+
+  // First pass — every variable that will exist (name → type and collection), so alias edges and
+  // style bindings can check their targets and name their collection.
+  const variableNames = new Map<
+    string,
+    { type: FigmaType; collection: string }
+  >();
+  const refTo = (name: string): VariableRef | undefined => {
+    const found = variableNames.get(name);
+    return found ? { collection: found.collection, name } : undefined;
+  };
   const atomsOf = async (
     token: Token,
     value: unknown,
@@ -578,16 +699,25 @@ export async function buildModelWithDeps(
     const value = dtcg.tokens.isReference(token.value)
       ? (dtcg.tokens.resolveValue(token, allIndex) ?? token.value)
       : token.value;
+    const collection = collectionOf(token.path.join('.'));
+    if (collection === undefined) continue;
     const atoms = await atomsOf(token, value);
     if (!atoms) continue;
     for (const atom of atoms) {
-      variableNames.set(nameOf(token, atom.suffix), atom.type);
+      variableNames.set(nameOf(token, atom.suffix), {
+        type: atom.type,
+        collection,
+      });
     }
   }
 
   // The modes a path's variable takes: its modifier's contexts, else the set's one mode.
   const modesOf = (path: string) => {
-    const axis = axes.find((a) => a.modifier === claimed.get(path));
+    // A behind-set path's variable takes, in effect, the last owner's contexts (the set variable
+    // aliases that copy).
+    const behind = behindOwners.get(path);
+    const owner = behind?.[behind.length - 1] ?? claimed.get(path);
+    const axis = axes.find((a) => a.modifier === owner);
     return axis
       ? axis.contexts.map((context) => ({
           mode: context,
@@ -607,6 +737,8 @@ export async function buildModelWithDeps(
   const buildVariables = async (
     token: Token,
     modes: Array<{ mode: string; bundle: Map<string, Token> }>,
+    /** Keys a copy's deps apart from its set variable's (same name, another collection). */
+    depsPrefix = '',
   ): Promise<FigmaVariable[] | 'style' | undefined> => {
     if (token.type === 'typography' || token.type === 'shadow') {
       buildStyle(token);
@@ -631,7 +763,7 @@ export async function buildModelWithDeps(
           codeSyntax: {},
         };
         byName.set(name, variable);
-        const value = lineHeight.byMode.get(mode);
+        const value = lineHeight.at(bundle);
         if (value !== undefined) variable.valuesByMode[mode] = value;
         const file = held.set ?? 'tokens';
         variable.sources = { ...variable.sources, [mode]: file };
@@ -645,8 +777,8 @@ export async function buildModelWithDeps(
             files,
           );
         }
-        deps.set(name, {
-          ...deps.get(name),
+        deps.set(depsPrefix + name, {
+          ...deps.get(depsPrefix + name),
           [mode]: [...files].sort().join('|'),
         });
         continue;
@@ -686,19 +818,25 @@ export async function buildModelWithDeps(
         if (atom.value !== undefined) variable.valuesByMode[mode] = atom.value;
         const atomAlias =
           atom.alias !== undefined ? dotToSlash(atom.alias) : aliasTarget;
-        const aliased = atomAlias !== undefined && variableNames.has(atomAlias);
-        if (aliased) {
-          variable.alias = { ...variable.alias, [mode]: atomAlias };
-        }
+        const ref = atomAlias !== undefined ? refTo(atomAlias) : undefined;
+        const aliased = ref !== undefined;
+        if (ref) variable.alias = { ...variable.alias, [mode]: ref };
         // Where this mode's value lives — what a write-back edits.
         const file = held.set ?? 'tokens';
         variable.sources = { ...variable.sources, [mode]: file };
         // What it depends on: its own file, plus a flattened reference's chain.
+        // An alias into a per-composition copy depends on WHICH copy: two compositions aliasing
+        // different brands' copies must never share one variable.
         const files = aliased
-          ? new Set([file])
+          ? new Set([
+              file,
+              ...(ref && copyNames.has(ref.collection)
+                ? [`→${ref.collection}`]
+                : []),
+            ])
           : chainFiles(held.sourceValue ?? raw, bundle, new Set([file]));
-        deps.set(name, {
-          ...deps.get(name),
+        deps.set(depsPrefix + name, {
+          ...deps.get(depsPrefix + name),
           [mode]: [...files].sort().join('|'),
         });
       }
@@ -742,11 +880,16 @@ export async function buildModelWithDeps(
         const target = dtcg.tokens.isReference(authored)
           ? dotToSlash(dtcg.tokens.referenceToPath(authored))
           : undefined;
-        const type =
+        const found =
           target !== undefined ? variableNames.get(target) : undefined;
-        if (target !== undefined && type !== undefined) {
-          if (bindable(property, type, plain)) bound.add(member);
-          properties.push({ property, value: plain, variable: target });
+        if (target !== undefined && found !== undefined) {
+          if (bindable(property, found.type, plain)) bound.add(member);
+          properties.push({
+            property,
+            value: plain,
+            variable: target,
+            collection: found.collection,
+          });
         } else {
           properties.push({ property, value: plain });
         }
@@ -791,6 +934,68 @@ export async function buildModelWithDeps(
     }
   };
 
+  /**
+   * A behind-set modifier's hidden collection for this composition: a copy of each path it
+   * overrides here, its contexts as modes. A context that overrides the path holds its own value;
+   * one that doesn't holds what resolves BENEATH this modifier — the previous behind-set owner's
+   * copy (the chain), else the set's own value. A copy never aliases its set's variable.
+   */
+  const buildCopies = async (
+    modifier: string,
+    modes: Array<{ mode: string; bundle: Map<string, Token> }>,
+  ): Promise<FigmaCollection | undefined> => {
+    const collection = copyOf(modifier);
+    const variables: FigmaVariable[] = [];
+    const styles: string[] = [];
+    for (const [path, owners] of behindOwners) {
+      const index = owners.indexOf(modifier);
+      if (index < 0) continue;
+      const token = allTokens.get(path);
+      if (!token) continue;
+      if (token.type === 'typography' || token.type === 'shadow') {
+        styles.push(exportPath(token.path).join('.'));
+        continue;
+      }
+      const built = await buildVariables(token, modes, `${collection}:`);
+      if (built === undefined || built === 'style') continue;
+      const previous = index > 0 ? owners[index - 1] : undefined;
+      const hidden = staysBehind(path);
+      for (const variable of built) {
+        if (previous !== undefined) {
+          for (const { mode } of modes) {
+            if (overrides(modifier, mode, path)) continue;
+            variable.alias = {
+              ...variable.alias,
+              [mode]: { collection: copyOf(previous), name: variable.name },
+            };
+          }
+        }
+        if (hidden) variable.hiddenFromPublishing = true;
+      }
+      variables.push(...built);
+    }
+    for (const style of styles) {
+      notices.push(
+        `style '${style}' is overridden by '${modifier}' — a style has no modes; override its members instead`,
+      );
+    }
+    if (variables.length === 0) return undefined;
+    return {
+      name: collection,
+      modes: modes.map((m) => m.mode),
+      variables,
+      modeSources: Object.fromEntries(
+        modes.map(({ mode }) => [
+          mode,
+          {
+            composition: options.composition ?? input.resolver.name ?? '',
+            context: mode,
+          },
+        ]),
+      ),
+    };
+  };
+
   // Set collections: resolver sets in order; tokens by source file, minus modifier-claimed ones.
   const skipped = new Set<string>();
   for (const [setName, set] of Object.entries(input.resolver.sets)) {
@@ -811,18 +1016,43 @@ export async function buildModelWithDeps(
         skipped.add(token.type);
         continue;
       }
-      if (built !== 'style') variables.push(...built);
+      if (built === 'style') continue;
+      const behind = staysBehind(path) ? behindOwners.get(path) : undefined;
+      const last = behind?.[behind.length - 1];
+      if (last !== undefined) {
+        // The set's variable stays, and aliases the copy of the modifier resolved last.
+        const collection = copyOf(last);
+        for (const variable of built) {
+          variable.alias = { default: { collection, name: variable.name } };
+          const own = variable.sources?.default ?? token.set ?? 'tokens';
+          deps.set(variable.name, { default: `${own}|→${collection}` });
+        }
+      }
+      variables.push(...built);
     }
     if (variables.length === 0) continue; // styles only, or every path owned by a modifier
     model.collections.push({ name: setName, modes: ['default'], variables });
   }
 
   // Modifier collections: contexts as modes, values per resolved bundle.
+  const copies: string[] = [];
   for (const axis of axes) {
     const modes = axis.contexts.map((context) => ({
       mode: context,
       bundle: axis.bundles.get(context) ?? basePaths,
     }));
+    if (behindSet.has(axis.modifier)) {
+      const collection = await buildCopies(axis.modifier, modes);
+      if (collection) {
+        model.collections.push(collection);
+        copies.push(collection.name);
+      } else {
+        notices.push(
+          `modifier '${axis.modifier}' overrides nothing here — no collection emitted for it`,
+        );
+      }
+      continue;
+    }
     const variables: FigmaVariable[] = [];
     for (const [path, modifier] of claimed) {
       if (modifier !== axis.modifier) continue;
@@ -853,5 +1083,5 @@ export async function buildModelWithDeps(
       `tokens of type '${type}' have no Figma mapping — provide one via options.types`,
     );
   }
-  return { model, deps };
+  return { model, deps, copies };
 }

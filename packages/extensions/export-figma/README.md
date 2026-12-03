@@ -17,8 +17,10 @@ vocabulary:
   belongs to a modifier's collection when a file one of that modifier's contexts
   references defines it — including the *override* pattern, where the default context
   references nothing and another context overrides paths a set defines. Every other
-  token belongs to the set whose file defines it. Values change every release; the
-  structure a design file binds to does not move with them.
+  token belongs to the set whose file defines it. Values change every release and
+  never move a variable. A *new* override does, by default: the path moves into the
+  modifier's collection. A modifier set to [`behind-set`](#overrides-behind-the-set)
+  keeps it where it is.
 - A path two modifiers override lands under the one **resolved last** (it wins at
   resolution), with a notice; `check` warns about it, since a mode-based tool can show
   only one of them.
@@ -26,11 +28,13 @@ vocabulary:
 - A group's own value (`$root`) is named by the group: `color/steel`, beside
   `color/steel/100`.
 - **References survive as alias edges** (per mode); a reference whose target has no
-  variable is materialized instead — never dropped.
+  variable is materialized instead — never dropped. An alias names its target with
+  its collection, `{ "collection": "core", "name": "font/sans" }`, since one name can
+  exist in more than one collection.
 - **Figma is variables and styles**: typography tokens become text styles, shadows
   become effect styles, each with resolved per-property values. A text-style member
-  authored as a reference to a token that has a variable names it in `variable`; a
-  reference to anything else is materialized and names none.
+  authored as a reference to a token that has a variable names it in `variable`, with
+  its `collection`; a reference to anything else is materialized and names none.
 - A text style **binds** the members a design tool can follow per mode: `font-family`
   (STRING), `font-size`, `font-weight`, a `px` `letter-spacing` and a `px`
   `line-height` (FLOAT). Text case and decoration never bind.
@@ -63,11 +67,11 @@ vocabulary:
 
 The model's `version` names its **contract** — the shape `model.schema.json`
 accepts — not a package release and not the tokens it holds. While the shape is
-still settling, the version is a draft (`draft.01` … `draft.06`); once the shape
+still settling, the version is a draft (`draft.01` … `draft.07`); once the shape
 is declared stable, it takes a calendar version (`YYYY.MM`). The schema is closed,
 so any change to the shape — an added optional field included — takes a new
 version, as does a change in what a field's values mean (`draft.06`: a line-height
-variable holds px). Many package releases can share one version. Readers should refuse a version
+variable holds px; `draft.07`: references name their collection). Many package releases can share one version. Readers should refuse a version
 they don't know rather than guess at its shape.
 
 ### Several compositions in one model
@@ -125,10 +129,44 @@ a mode someone changed away from it is a value for that composition. The sentine
 this model — no token is created, and no other output changes.
 
 Every absence or collision is recorded in `source.notices`; nothing is invented.
-Each merged collection carries `modeSources`, mapping every mode to the composition
-and context it came from, so a consumer never parses mode names. The model records
+Each merged collection, and each `behind-set` copy collection, carries `modeSources`,
+mapping every mode to the composition and context it came from, so a consumer never
+parses mode names. The model records
 no seat or mode limit: it stays faithful, and a consumer that cannot hold a
 collection's modes splits it on import.
+
+### Overrides behind the set
+
+A modifier's contexts often override paths a set defines: a sub-theme restyling a few theme
+tokens, or a version of a theme rolled out alongside the current one. By default each such path
+moves into the modifier's collection, so a design file bound to the set's variable loses the
+binding the first time any context overrides it. With `behind-set`, a modifier's overrides stay
+behind the set's variable instead:
+
+```ts
+options: { modifiers: { 'sub-theme': { overrides: 'behind-set' } } }
+```
+
+- **The set keeps the variable**, with its name, in every composition. In a composition whose
+  modifier overrides the path, that composition's mode aliases the modifier's copy. Adding an
+  override never renames or moves a variable a design file binds to.
+- **One collection per composition**, `<modifier>/<composition>` (`sub-theme/acme`), holding a
+  copy of each path that composition's modifier overrides, its contexts as modes, with
+  `modeSources`. A collection holds one composition's contexts only, so a frame can't pair one
+  composition's set with another's modifier.
+- **A copy's value per context:** a context that overrides the path holds its value. One that
+  doesn't (the empty default) holds what resolves beneath: the set's value, an alias where that
+  is a reference. A copy never aliases its set's variable.
+- **Copies are `hiddenFromPublishing`**, so a published library shows the set's variable only.
+- **Two behind-set modifiers chain.** When both override a path, the set's variable aliases the
+  copy of the one resolved last; its contexts that don't override the path alias the earlier
+  modifier's copy, whose own fall through to the set. A frame's modes combine as the resolver
+  combines them.
+- **Text styles bind the set's variables**, so an override never splits a style.
+- A path a modifier *without* the option also overrides stays under that modifier, with a
+  notice: the behind-set values can't appear.
+- A path only a modifier's contexts define (no set defines it) has no set variable; its copy is
+  the variable, and isn't hidden.
 
 ## Configuration
 
@@ -157,6 +195,7 @@ export default defineConfig({
 | --- | --- | --- |
 | `dialects` | `FigmaDialect[]` | writers run over the model; their files land under `<out>/<dialect-id>/`. The model itself is always emitted. |
 | `types` | `Record<$type, TypeContributor>` | a per-target override for how a type becomes variables (below). Custom types normally arrive already lowered to standard types; a `$type` with no mapping is skipped with a notice in `figma.model.json`. |
+| `modifiers` | `Record<modifier, { overrides: 'own-collection' \| 'behind-set' }>` | where a path a modifier's contexts override lives. `own-collection` (default): the modifier's collection. `behind-set`: the set keeps the variable ([above](#overrides-behind-the-set)). A modifier no composition declares is a notice. |
 
 ## Dialects
 
