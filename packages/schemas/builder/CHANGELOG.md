@@ -1,5 +1,12 @@
 # @vertekum/schema-builder
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [[`018da80`](https://github.com/moros-oxus/vertekum/commit/018da80ca323ed9a1bb2200c5ddd35aeaa84a8f8)]:
+  - @vertekum/core@0.17.0
+
 ## 0.16.0
 
 ### Patch Changes
