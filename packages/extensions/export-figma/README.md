@@ -168,6 +168,29 @@ options: { modifiers: { 'sub-theme': { overrides: 'behind-set' } } }
 - A path only a modifier's contexts define (no set defines it) has no set variable; its copy is
   the variable, and isn't hidden.
 
+### Token versions
+
+A token may carry a value per version beside its `$value`
+(`$extensions["org.vertekum.version"]`), the axis being the composition's `version` modifier
+(see `@vertekum/core`'s resolver documentation). Versions need no option:
+
+- **Every variable keeps its name and collection.** A mode whose value comes from a versioned
+  token aliases that token's **entry** in a hidden collection, `version/<composition>`, with one
+  mode per version. A designer sets the version once, on that collection.
+- **An entry belongs to the file holding the token**, and is named after the file's place in
+  the composition: `<set>/<path>` for a set file (`palette/color/brand/500`),
+  `<modifier>/<context>/<path>` for a context file (`color-scheme/dark/surface`). So a
+  colour-scheme file's v2 value has its own entry per scheme, and a set's variable, a
+  modifier's variable and a behind-set copy all reach the right one.
+- **An entry holds the token's value in each version**, resolved where its file sits: a value,
+  or an alias where the version's value is a reference.
+- **What gets an entry:** a token with its own version value, and a generated token whose value
+  differs between versions (a ramp step under a versioned anchor). A reference to a versioned
+  token gets none: it follows its target.
+- **Entries are `hiddenFromPublishing`**, and share the collection with a behind-set `version`
+  modifier's copies when its contexts also load files.
+- A style with a version value can't be versioned (a style has no modes); version its members.
+
 ## Configuration
 
 ```ts

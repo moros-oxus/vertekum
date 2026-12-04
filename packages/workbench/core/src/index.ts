@@ -105,11 +105,25 @@ export {
   serializeSets,
   tokenNode,
 } from './dtcg/serialize';
+export type { VersionAxis } from './dtcg/versions';
+export {
+  entryAt,
+  hasVersionEntries,
+  projectFiles,
+  VERSION_EXTENSION,
+  VERSION_MODIFIER,
+  versionAxis,
+  versionEntries,
+  versionedNodes,
+  versionOf,
+} from './dtcg/versions';
 export type {
   Exporter,
   ExporterInput,
   ExporterService,
   OutputFile,
+  ResolvedComposition,
+  VersionView,
 } from './export/exporter';
 export { EXPORTER_SERVICE } from './export/exporter';
 export type {
@@ -122,7 +136,8 @@ export {
   TYPE_LOWERING_SERVICE,
 } from './export/lowering';
 export { createExporterRegistry } from './export/registry';
-export { resolveExporterInput } from './export/resolve-input';
+export type { VersionProjector } from './export/resolve-input';
+export { resolveExporterInput, versionViewOf } from './export/resolve-input';
 export type { Target, TargetResult } from './export/target';
 export { runTargets, targetId } from './export/target';
 export type { Kernel } from './kernel';

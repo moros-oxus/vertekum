@@ -63,16 +63,32 @@ npx vertekum set add <name>               # a set is a FILE; also: set remove
 
 ## Variants that run side by side
 
-When a brand needs a **sub-theme** or a **new version of its theme** (a v2) that ships alongside
-the current one, on the same site or page, add a **modifier** to its resolver using the override
-pattern: the default context (`v1`, `standard`) loads nothing, and each other context (`v2`) loads
-only the files that change, holding only the paths they change.
+When a brand needs a **new version of its theme** (a v2) that ships alongside the current one, on
+the same site or page, **version the tokens**: the v2 value goes in the token, beside `$value`, and
+the names never change.
+
+- The axis is a modifier named `version` in the brand's resolver, contexts in order and empty:
+  `"version": { "contexts": { "v1": [], "v2": [] }, "default": "v1" }`, last in `resolutionOrder`.
+- Set a value: `npx vertekum token set <path> <value> --version v2` (add `--set` as usual). It is
+  stored as `$extensions["org.vertekum.version"].v2`. Version any token: a brand colour, a
+  colour-scheme file's token (so v2 can differ between light and dark), a semantic token.
+- Ramps anchored on a versioned colour regenerate under v2 with the same step names. If `check`
+  warns `ramp/anchor-step-moved`, pin the anchor with the payload's `anchorStep` so aliases to
+  steps keep their meaning. Never create a second ramp (`teal2`) for a version.
+- A version never changes a token's type, and never removes a token (that is `$deprecated`).
+- Retiring: `npx vertekum version retire v1` folds v2 into `$value` and removes the axis when one
+  version is left. Nothing is re-pointed.
+- Figma: versions need no option. Variables keep their names; a hidden `version/<brand>`
+  collection holds the per-version values.
+
+A **sub-theme** (a variant that replaces whole files) is a modifier using the override pattern:
+the default context (`standard`) loads nothing, and each other context loads only the files that
+change, holding only the paths they change.
 
 - **Not** a copied resolver, and **not** a branch or a separate package line: both duplicate
   every shared fix. A separate composition is right only when the variant never shares a page.
 - **Figma:** set the modifier to `behind-set` in the figma target's options
-  (`modifiers: { version: { overrides: 'behind-set' } }`), so design files never re-bind.
-- **Retiring a version:** move its files' tokens into the default sets, then remove the modifier.
+  (`modifiers: { 'sub-theme': { overrides: 'behind-set' } }`), so design files never re-bind.
 - Adding a modifier, or a context, is a structural decision: propose it before making it.
 
 ## The vocabulary says what you may not do

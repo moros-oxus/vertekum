@@ -594,11 +594,18 @@ export async function buildModelWithDeps(
   }
   const copyOf = (modifier: string) =>
     copyCollectionName(modifier, options.composition);
+  // Token versions (a version's value stored in the token): the composition's version axis.
+  const versions =
+    input.versions && input.versions.modifier in input.resolver.modifiers
+      ? input.versions
+      : undefined;
+  const versionCollection = versions ? copyOf(versions.modifier) : undefined;
   const copyNames = new Set(
     [...behindSet]
       .filter((m) => m in input.resolver.modifiers)
       .map((m) => copyOf(m)),
   );
+  if (versionCollection) copyNames.add(versionCollection);
   // The paths each file defines — which context of a modifier overrides a path.
   const pathsOfFile = new Map<string, Set<string>>();
   for (const token of input.tokens) {
@@ -629,6 +636,69 @@ export async function buildModelWithDeps(
       if (!setOfFile.has(file)) setOfFile.set(file, setName);
     }
   }
+  /**
+   * Token versions — who holds a versioned value. A token is versioned in its FILE (its entry lives
+   * beside its `$value`), so each file holding a versioned token gets its own entries in the hidden
+   * version collection, named after the file's place in the composition: `<set>/<path>` for a set
+   * file, `<modifier>/<context>/<path>` for a context file. Any variable mode whose value comes from
+   * a versioned token aliases its entry — a set variable, a modifier's variable, a behind-set copy
+   * alike — and the entry holds the token's value in each version. One collection: a designer
+   * picks the version once.
+   */
+  const holderOfFile = new Map<
+    string,
+    { name: string; selection: Record<string, string> }
+  >();
+  for (const [file, setName] of setOfFile) {
+    holderOfFile.set(file, { name: setName, selection: {} });
+  }
+  for (const [modifier, mod] of Object.entries(input.resolver.modifiers)) {
+    for (const [context, sources] of Object.entries(mod.contexts)) {
+      for (const source of sources as Array<{ $ref?: unknown }>) {
+        if (typeof source.$ref !== 'string') continue;
+        const file = source.$ref.replace(/\.json$/, '');
+        if (!holderOfFile.has(file)) {
+          holderOfFile.set(file, {
+            name: `${modifier}/${context}`,
+            selection: { [modifier]: context },
+          });
+        }
+      }
+    }
+  }
+  const fileKey = (token: Token) =>
+    `${token.set ?? 'tokens'}\u0000${token.path.join('.')}`;
+  /** Per version, the projection's tokens by file and path. */
+  const projected = new Map<string, Map<string, Token>>();
+  const versioned = new Set<string>();
+  if (versions) {
+    for (const version of versions.order) {
+      projected.set(
+        version,
+        new Map(versions.tokensAt(version).map((t) => [fileKey(t), t])),
+      );
+    }
+    const before = projected.get(versions.default) ?? new Map();
+    for (const [version, tokens] of projected) {
+      if (version === versions.default) continue;
+      for (const [key, token] of tokens) {
+        const was = before.get(key);
+        if (!was || !holderOfFile.has(token.set ?? 'tokens')) continue;
+        if (
+          JSON.stringify(was.sourceValue ?? was.value) !==
+          JSON.stringify(token.sourceValue ?? token.value)
+        ) {
+          versioned.add(key);
+        }
+      }
+    }
+  }
+  /** The version entry a held token's value comes from, when it is versioned. */
+  const versionEntryOf = (held: Token): string | undefined =>
+    versioned.has(fileKey(held))
+      ? holderOfFile.get(held.set ?? 'tokens')?.name
+      : undefined;
+
   /**
    * The collection holding a path's PUBLIC variable — what a reference to it names: its claiming
    * modifier's, else its set's. A path no collection holds has no variable.
@@ -739,6 +809,8 @@ export async function buildModelWithDeps(
     modes: Array<{ mode: string; bundle: Map<string, Token> }>,
     /** Keys a copy's deps apart from its set variable's (same name, another collection). */
     depsPrefix = '',
+    /** False when building the version entries themselves: they hold the versioned values. */
+    versionRule = true,
   ): Promise<FigmaVariable[] | 'style' | undefined> => {
     if (token.type === 'typography' || token.type === 'shadow') {
       buildStyle(token);
@@ -824,6 +896,22 @@ export async function buildModelWithDeps(
         // Where this mode's value lives — what a write-back edits.
         const file = held.set ?? 'tokens';
         variable.sources = { ...variable.sources, [mode]: file };
+        // A versioned token's value: this mode aliases its entry in the version collection.
+        const holder = versionRule ? versionEntryOf(held) : undefined;
+        if (holder !== undefined && versionCollection !== undefined) {
+          variable.alias = {
+            ...variable.alias,
+            [mode]: {
+              collection: versionCollection,
+              name: `${holder}/${name}`,
+            },
+          };
+          deps.set(depsPrefix + name, {
+            ...deps.get(depsPrefix + name),
+            [mode]: [file, `→${versionCollection}`].sort().join('|'),
+          });
+          continue;
+        }
         // What it depends on: its own file, plus a flattened reference's chain.
         // An alias into a per-composition copy depends on WHICH copy: two compositions aliasing
         // different brands' copies must never share one variable.
@@ -1036,6 +1124,11 @@ export async function buildModelWithDeps(
 
   // Modifier collections: contexts as modes, values per resolved bundle.
   const copies: string[] = [];
+  /** The version modifier emits its entries below, even when no file of its contexts overrides. */
+  const quiet = (modifier: string) =>
+    versions !== undefined &&
+    modifier === versions.modifier &&
+    versioned.size > 0;
   for (const axis of axes) {
     const modes = axis.contexts.map((context) => ({
       mode: context,
@@ -1046,7 +1139,7 @@ export async function buildModelWithDeps(
       if (collection) {
         model.collections.push(collection);
         copies.push(collection.name);
-      } else {
+      } else if (!quiet(axis.modifier)) {
         notices.push(
           `modifier '${axis.modifier}' overrides nothing here — no collection emitted for it`,
         );
@@ -1066,9 +1159,11 @@ export async function buildModelWithDeps(
       if (built !== 'style') variables.push(...built);
     }
     if (variables.length === 0) {
-      notices.push(
-        `modifier '${axis.modifier}' overrides nothing here — no collection emitted for it`,
-      );
+      if (!quiet(axis.modifier)) {
+        notices.push(
+          `modifier '${axis.modifier}' overrides nothing here — no collection emitted for it`,
+        );
+      }
       continue;
     }
     model.collections.push({
@@ -1076,6 +1171,83 @@ export async function buildModelWithDeps(
       modes: axis.contexts,
       variables,
     });
+  }
+
+  // Token versions: each versioned token's entry, holding its value in every version — resolved
+  // where its file sits (a scheme file's entry in its scheme), and hidden from publishing.
+  if (versions && versionCollection && versioned.size > 0) {
+    const axis = axes.find((a) => a.modifier === versions.modifier);
+    const order = axis?.contexts ?? versions.order;
+    const bundleCache = new Map<string, Map<string, Token>>();
+    const bundleAt = (selection: Record<string, string>) => {
+      const key = JSON.stringify(selection);
+      let bundle = bundleCache.get(key);
+      if (!bundle) {
+        bundle = new Map(
+          versions.resolveAt(selection).map((t) => [t.path.join('.'), t]),
+        );
+        bundleCache.set(key, bundle);
+      }
+      return bundle;
+    };
+    const entries: FigmaVariable[] = [];
+    const before = projected.get(versions.default) ?? new Map<string, Token>();
+    for (const [key, token] of before) {
+      if (!versioned.has(key)) continue;
+      const holder = holderOfFile.get(token.set ?? 'tokens');
+      if (!holder) continue;
+      if (token.type === 'typography' || token.type === 'shadow') {
+        notices.push(
+          `style '${exportPath(token.path).join('.')}' has version values — a style has no modes; version its members instead`,
+        );
+        continue;
+      }
+      const path = token.path.join('.');
+      const modes = order.map((version) => {
+        const at = projected.get(version)?.get(key) ?? token;
+        // The holder's own token wins here: its value in this version, resolved in its place.
+        const bundle = new Map(
+          bundleAt({ ...holder.selection, [versions.modifier]: version }),
+        );
+        bundle.set(path, at);
+        return { mode: version, bundle };
+      });
+      const built = await buildVariables(
+        token,
+        modes,
+        `${versionCollection}:${holder.name}/`,
+        false,
+      );
+      if (built === undefined || built === 'style') continue;
+      for (const variable of built) {
+        variable.name = `${holder.name}/${variable.name}`;
+        variable.hiddenFromPublishing = true;
+        entries.push(variable);
+      }
+    }
+    if (entries.length > 0) {
+      const existing = model.collections.find(
+        (c) => c.name === versionCollection,
+      );
+      if (existing) existing.variables.push(...entries);
+      else {
+        model.collections.push({
+          name: versionCollection,
+          modes: order,
+          variables: entries,
+          modeSources: Object.fromEntries(
+            order.map((mode) => [
+              mode,
+              {
+                composition: options.composition ?? input.resolver.name ?? '',
+                context: mode,
+              },
+            ]),
+          ),
+        });
+        copies.push(versionCollection);
+      }
+    }
   }
 
   for (const type of skipped) {

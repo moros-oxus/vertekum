@@ -4,6 +4,8 @@ import {
   type Diagnostic,
   type DtcgNode,
   isResolverFile,
+  projectFiles,
+  type ResolverDocument,
   SCHEMA_BINDING_SERVICE,
   type SchemaBindingService,
   TOKEN_CODEC_SERVICE,
@@ -11,6 +13,8 @@ import {
   type TokenCodecService,
   VALIDATOR_SERVICE,
   type ValidatorService,
+  type VersionAxis,
+  versionAxis,
 } from '@vertekum/core';
 import { rampBuildCommand } from './cli';
 import type { RampSettingsType, tokenRampManifest } from './index';
@@ -179,6 +183,7 @@ const PAYLOAD_SCHEMA = {
         },
         scalar: { type: 'string', pattern: '^\\d+-\\d+/\\d+$' },
         hueDrift: { type: 'number' },
+        anchorStep: { type: 'string' },
         profile: { type: 'string' },
         ladder: { type: 'object', additionalProperties: { type: 'number' } },
         lightness: {
@@ -306,75 +311,58 @@ export function activate(ctx: ActivateContext<typeof tokenRampManifest>): void {
   validators.register({
     id: 'ramp.payloads',
     name: 'Ramp payloads',
-    validate({ files, tokens }) {
+    validate({ files, tokens, resolvers, versions }) {
       if (!files) return [];
-      const out: Diagnostic[] = [];
-      for (const carrier of rampCarriers(files)) {
-        const where = carrier.path.join('.');
-        const file = `${carrier.set}.json`;
-        if (!isPayload(carrier.payload)) continue; // shape problems are the schema's to report
-        const scale = parseScalar(carrier.payload.scalar);
-        if ('error' in scale) {
-          out.push({
-            code: 'ramp/invalid-scalar',
-            severity: 'error',
-            message: `'${where}': ${scale.error}`,
-            source: 'ext-token-ramp',
-            file,
-          });
-          continue;
-        }
-        const physics = physicsFor(settings(), carrier.payload);
-        if ('error' in physics) {
-          out.push({
-            code: 'ramp/unknown-profile',
-            severity: 'error',
-            message: `'${where}': ${physics.error}`,
-            source: 'ext-token-ramp',
-            file,
-          });
-          continue;
-        }
-        // An authored child that names no step overrides nothing — most often a typo, which
-        // would otherwise pass as one more token.
-        const names = stopNames(carrier.payload, settings());
-        for (const name of carrier.overrides) {
-          if (names.includes(name)) continue;
-          out.push({
-            code: 'ramp/unknown-stop',
-            severity: 'warning',
-            message: `'${where}.${name}' is not a step of '${carrier.payload.scalar}' — it overrides nothing`,
-            source: 'ext-token-ramp',
-            file,
-          });
-        }
-        const ramp = computeRamp(
-          carrier.payload,
-          settings(),
-          followAliases(carrier.payload.anchor, tokens),
-          rampContext(
-            carrier.payload,
+      const base = checkCarriers(files, tokens, settings());
+      const out = [...base.diagnostics];
+      const keyOf = (d: Diagnostic) => `${d.file ?? ''}\u0000${d.message}`;
+      const seen = new Set(out.map(keyOf));
+      const push = (diagnostic: Diagnostic) => {
+        if (seen.has(keyOf(diagnostic))) return;
+        seen.add(keyOf(diagnostic));
+        out.push(diagnostic);
+      };
+      // Token versions: every version's projection is checked like the collection as written — a
+      // payload patch must compute too — and an unpinned anchor that lands on another step in
+      // some version is a warning, since every alias to a step would change meaning.
+      if (!versions) return out;
+      for (const axis of distinctAxes(resolvers)) {
+        const at = (version: string) => {
+          const projected = projectFiles(files, axis.order, version);
+          return projected.applied > 0
+            ? {
+                files: projected.files,
+                tokens: versions.tokensAt(axis.order, version),
+              }
+            : undefined;
+        };
+        const defaults = at(axis.default);
+        const before = defaults
+          ? checkCarriers(defaults.files, defaults.tokens, settings())
+          : base;
+        for (const version of axis.order) {
+          if (version === axis.default) continue;
+          const projection = at(version);
+          if (!projection) continue;
+          const checked = checkCarriers(
+            projection.files,
+            projection.tokens,
             settings(),
-            (value) => followAliases(value, tokens),
-            (value) => aliasTarget(value, tokens),
-          ),
-        );
-        if ('error' in ramp) {
-          out.push({
-            code: 'ramp/unresolved-anchor',
-            severity: 'error',
-            message: `'${where}': ${ramp.error}`,
-            source: 'ext-token-ramp',
-            file,
-          });
-        } else if (ramp.alphaError) {
-          out.push({
-            code: ramp.alphaError.code,
-            severity: 'error',
-            message: `'${where}': ${ramp.alphaError.message}`,
-            source: 'ext-token-ramp',
-            file,
-          });
+            version,
+          );
+          for (const diagnostic of checked.diagnostics) push(diagnostic);
+          for (const [key, step] of checked.anchorSteps) {
+            const was = before.anchorSteps.get(key);
+            if (was === undefined || was === step) continue;
+            const [set, where] = key.split('\u0000') as [string, string];
+            push({
+              code: 'ramp/anchor-step-moved',
+              severity: 'warning',
+              message: `'${where}': under version '${version}' the anchor lands on step '${step}', not '${was}' as in '${axis.default}' — every alias to a step changes meaning; pin it with "anchorStep": "${was}"`,
+              source: 'ext-token-ramp',
+              file: `${set}.json`,
+            });
+          }
         }
       }
       return out;
@@ -382,4 +370,103 @@ export function activate(ctx: ActivateContext<typeof tokenRampManifest>): void {
   });
 
   ctx.commands.register(rampBuildCommand(settings));
+}
+
+/** Each distinct version axis the compositions declare (same order and default = one axis). */
+function distinctAxes(resolvers: Map<string, ResolverDocument>): VersionAxis[] {
+  const out = new Map<string, VersionAxis>();
+  for (const doc of resolvers.values()) {
+    const axis = versionAxis(doc);
+    if (axis)
+      out.set(`${axis.order.join('\u0000')}\u0001${axis.default}`, axis);
+  }
+  return [...out.values()];
+}
+
+/**
+ * The payload checks over one view of the collection — as written, or one version's projection
+ * (`version` then labels every finding) — and where each computable ramp's anchor landed, keyed by
+ * set and group path.
+ */
+function checkCarriers(
+  files: Record<string, DtcgNode>,
+  tokens: Token[],
+  config: RampConfig,
+  version?: string,
+): { diagnostics: Diagnostic[]; anchorSteps: Map<string, string> } {
+  const out: Diagnostic[] = [];
+  const anchorSteps = new Map<string, string>();
+  const label = version === undefined ? '' : ` (version '${version}')`;
+  for (const carrier of rampCarriers(files)) {
+    const where = carrier.path.join('.');
+    const file = `${carrier.set}.json`;
+    if (!isPayload(carrier.payload)) continue; // shape problems are the schema's to report
+    const scale = parseScalar(carrier.payload.scalar);
+    if ('error' in scale) {
+      out.push({
+        code: 'ramp/invalid-scalar',
+        severity: 'error',
+        message: `'${where}'${label}: ${scale.error}`,
+        source: 'ext-token-ramp',
+        file,
+      });
+      continue;
+    }
+    const physics = physicsFor(config, carrier.payload);
+    if ('error' in physics) {
+      out.push({
+        code: 'ramp/unknown-profile',
+        severity: 'error',
+        message: `'${where}'${label}: ${physics.error}`,
+        source: 'ext-token-ramp',
+        file,
+      });
+      continue;
+    }
+    // An authored child that names no step overrides nothing — most often a typo, which would
+    // otherwise pass as one more token.
+    const names = stopNames(carrier.payload, config);
+    for (const name of carrier.overrides) {
+      if (names.includes(name)) continue;
+      out.push({
+        code: 'ramp/unknown-stop',
+        severity: 'warning',
+        message: `'${where}.${name}' is not a step of '${carrier.payload.scalar}' — it overrides nothing`,
+        source: 'ext-token-ramp',
+        file,
+      });
+    }
+    const ramp = computeRamp(
+      carrier.payload,
+      config,
+      followAliases(carrier.payload.anchor, tokens),
+      rampContext(
+        carrier.payload,
+        config,
+        (value) => followAliases(value, tokens),
+        (value) => aliasTarget(value, tokens),
+      ),
+    );
+    if ('error' in ramp) {
+      out.push({
+        code: 'ramp/unresolved-anchor',
+        severity: 'error',
+        message: `'${where}'${label}: ${ramp.error}`,
+        source: 'ext-token-ramp',
+        file,
+      });
+      continue;
+    }
+    anchorSteps.set(`${carrier.set}\u0000${where}`, ramp.anchorStep);
+    if (ramp.alphaError) {
+      out.push({
+        code: ramp.alphaError.code,
+        severity: 'error',
+        message: `'${where}'${label}: ${ramp.alphaError.message}`,
+        source: 'ext-token-ramp',
+        file,
+      });
+    }
+  }
+  return { diagnostics: out, anchorSteps };
 }

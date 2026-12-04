@@ -15,6 +15,7 @@ import type {
   Exporter,
   ExporterInput,
   OutputFile,
+  Token,
 } from '@vertekum/core';
 import { isResolverFile } from '@vertekum/core';
 import { z } from 'zod';
@@ -91,64 +92,91 @@ export const terrazzoExporter: Exporter = {
 
     const staging = await mkdtemp(join(tmpdir(), 'vertekum-terrazzo-'));
     try {
-      const corrected: Array<[string, DtcgNode]> = Object.entries(input.files)
-        .filter(([name]) => !isResolverFile(name))
-        .map(([name, tree]) => [
-          name,
-          correctKnownLimitations(
-            tree,
-            input.tokens,
-            name.replace(/\.json$/, ''),
-          ),
-        ]);
-      for (const [name, tree] of corrected) {
-        // Nested set names (`brands/brand-a.json`) need their directories staged too.
-        await mkdir(dirname(join(staging, name)), { recursive: true });
-        await writeFile(join(staging, name), JSON.stringify(tree));
-      }
-
-      const cwd = pathToFileURL(`${staging}/`);
-      const config = defineConfig(
-        {
-          // The options schema guarantees an array and a record; what a plugin or a rule IS stays
-          // terrazzo's to validate (it refuses a malformed one loudly), so they pass as its types.
-          plugins: options.plugins as Plugin[],
-          lint: {
-            rules: {
-              ...DEFAULT_LINT_RULES,
-              ...((options.lint ?? {}) as LintRules),
-            },
-          },
-        },
-        { cwd },
-      );
-
+      const composed = Object.keys(input.resolver.sets).length > 0;
+      const resolverFile = `${input.resolver.name ?? 'default'}.resolver.json`;
       // A composition hands terrazzo the resolver, which loads the staged sets itself; flat
       // targets hand the corrected sets directly. The resolver goes over AS AUTHORED (the raw
       // file when present) — re-serializing the parsed document could drop authored detail.
-      const resolverFile = `${input.resolver.name ?? 'default'}.resolver.json`;
-      const sources =
-        Object.keys(input.resolver.sets).length > 0
-          ? [
-              {
-                filename: new URL(resolverFile, cwd),
-                src: JSON.stringify(
-                  input.files[resolverFile] ?? input.resolver,
-                ),
+      const resolverSrc = JSON.stringify(
+        input.files[resolverFile] ?? input.resolver,
+      );
+      const parseIn = async (
+        dir: string,
+        files: Record<string, DtcgNode>,
+        tokens: Token[],
+      ) => {
+        const corrected: Array<[string, DtcgNode]> = Object.entries(files)
+          .filter(([name]) => !isResolverFile(name))
+          .map(([name, tree]) => [
+            name,
+            correctKnownLimitations(tree, tokens, name.replace(/\.json$/, '')),
+          ]);
+        for (const [name, tree] of corrected) {
+          // Nested set names (`brands/brand-a.json`) need their directories staged too.
+          await mkdir(dirname(join(dir, name)), { recursive: true });
+          await writeFile(join(dir, name), JSON.stringify(tree));
+        }
+        const cwd = pathToFileURL(`${dir}/`);
+        const config = defineConfig(
+          {
+            // The options schema guarantees an array and a record; what a plugin or a rule IS
+            // stays terrazzo's to validate (it refuses a malformed one loudly), so they pass as
+            // its types.
+            plugins: options.plugins as Plugin[],
+            lint: {
+              rules: {
+                ...DEFAULT_LINT_RULES,
+                ...((options.lint ?? {}) as LintRules),
               },
-            ]
+            },
+          },
+          { cwd },
+        );
+        const sources = composed
+          ? [{ filename: new URL(resolverFile, cwd), src: resolverSrc }]
           : corrected.map(([name, tree]) => ({
               filename: new URL(name, cwd),
               src: JSON.stringify(tree),
             }));
+        return { parsed: await parse(sources, { config }), config };
+      };
 
-      const parsed = await parse(sources, { config });
+      // Token versions: a value that depends on the version AND another modifier (a dark file's
+      // v2 value) is beyond a resolver, so terrazzo gets one resolver per version — each staged
+      // from that version's projection — and plugins resolve each permutation through the one its
+      // `version` input names. No synthetic names: every version is the same tokens, re-valued.
+      const versions = composed ? input.versions : undefined;
+      const filesAt = versions?.filesAt;
+      const main =
+        versions && filesAt
+          ? await parseIn(
+              staging,
+              await filesAt(versions.default),
+              versions.tokensAt(versions.default),
+            )
+          : await parseIn(staging, input.files, input.tokens);
+      let resolver = main.parsed.resolver;
+      if (versions && filesAt) {
+        const byVersion = new Map<string, typeof resolver>();
+        for (const version of versions.order) {
+          if (version === versions.default) continue;
+          const dir = join(staging, `.version-${version}`);
+          const { parsed } = await parseIn(
+            dir,
+            await filesAt(version),
+            versions.tokensAt(version),
+          );
+          byVersion.set(version, parsed.resolver);
+        }
+        resolver = dispatchByVersion(resolver, versions.modifier, byVersion);
+      }
+
       // 2.7's build wants the parse result's resolver too — plugins (e.g. plugin-js) walk its
       // permutations for mode output.
-      const result = await build(parsed.tokens, {
-        resolver: parsed.resolver,
-        sources: parsed.sources,
-        config,
+      const result = await build(main.parsed.tokens, {
+        resolver,
+        sources: main.parsed.sources,
+        config: main.config,
       });
 
       const files: TerrazzoOutputFile[] = Array.isArray(result)
@@ -171,3 +199,37 @@ export const terrazzoExporter: Exporter = {
     }
   },
 };
+
+/**
+ * The default version's resolver, with `apply(input)` answered by the resolver of the version the
+ * input names. Everything else — permutation ids, modifiers, orthogonality — is the default
+ * version's: every version has the same modifiers and the same tokens, only values differ.
+ * Plugins resolve permutations through `apply` (plugin-css 2.7 does; a test pins it).
+ */
+export function dispatchByVersion<R extends object>(
+  resolver: R,
+  modifier: string,
+  byVersion: Map<string, R>,
+): R {
+  return new Proxy(resolver, {
+    get(target, key) {
+      if (key === 'apply') {
+        return (
+          input: Record<string, unknown> | undefined,
+          ...rest: unknown[]
+        ) => {
+          const version = input?.[modifier];
+          const chosen =
+            (typeof version === 'string'
+              ? byVersion.get(version)
+              : undefined) ?? target;
+          return (
+            chosen as unknown as { apply: (...args: unknown[]) => unknown }
+          ).apply(input, ...rest);
+        };
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}

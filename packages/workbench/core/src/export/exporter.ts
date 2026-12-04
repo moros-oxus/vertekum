@@ -12,6 +12,33 @@ export interface OutputFile {
   content: string;
 }
 
+/**
+ * A composition's version axis, with the collection projected onto each version (token versions:
+ * a version's value stored in the token — `dtcg/versions.ts`). Present only when the composition
+ * declares a `version` modifier. An exporter resolving a selection resolves it against
+ * `tokensAt(<the selection's version>)`; `resolveValues(resolver, selection, tokensAt(v))`.
+ */
+export interface VersionView {
+  /** The version modifier's name in the resolver. */
+  modifier: string;
+  /** Its contexts, in order — the version order. */
+  order: string[];
+  default: string;
+  /** The collection's tokens as of `version` — generated tokens re-generated on the projection. */
+  tokensAt(version: string): Token[];
+  /**
+   * A selection resolved and materialized against its version's projection — any combination,
+   * e.g. `{ 'color-scheme': 'dark', version: 'v2' }`, which `variants` (one modifier at a time)
+   * never hold.
+   */
+  resolveAt(selection: Record<string, string>): Token[];
+  /**
+   * The staged collection files as of `version` (the same form `ExporterInput.files` has), for
+   * exporters that hand files to an external tool. Present when `files` is.
+   */
+  filesAt?(version: string): Promise<Record<string, DtcgNode>>;
+}
+
 /** One composition, resolved: the same bundle shape an exporter receives for the single case. */
 export interface ResolvedComposition {
   /** The composition (resolver document) name, as configured on the target. */
@@ -19,6 +46,7 @@ export interface ResolvedComposition {
   base: Token[];
   variants: Array<{ modifier: string; context: string; tokens: Token[] }>;
   resolver: ResolverDocument;
+  versions?: VersionView;
 }
 
 /** What an exporter receives: a pre-resolved bundle (base + per-context) AND the raw resolver + tokens. */
@@ -27,6 +55,8 @@ export interface ExporterInput {
   variants: Array<{ modifier: string; context: string; tokens: Token[] }>;
   resolver: ResolverDocument;
   tokens: Token[];
+  /** The composition's version axis and projections, when it declares one. */
+  versions?: VersionView;
   /** The target's effective id — artifact identity for exporters that record where output came from. */
   target?: string;
   /**

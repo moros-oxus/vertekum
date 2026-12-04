@@ -3,12 +3,14 @@ import { groupVerbs } from './group-verbs';
 import { resolverVerbs } from './resolver-verbs';
 import { setVerbs } from './set-verbs';
 import { tokenVerbs } from './token-verbs';
+import { versionVerbs } from './version-verbs';
 
 export { documentOf, isGroupPath, parseValue, tokenAtPath } from './context';
 export { groupVerbs } from './group-verbs';
 export { resolverVerbs } from './resolver-verbs';
 export { setVerbs } from './set-verbs';
 export { tokenVerbs } from './token-verbs';
+export { versionVerbs } from './version-verbs';
 
 /**
  * Core's built-in curation verbs, seeded into the kernel's command registry at construction.
@@ -19,5 +21,11 @@ export { tokenVerbs } from './token-verbs';
  * rather than a built-in table plus a contributed one.
  */
 export function builtinCommands(): CommandDescriptor[] {
-  return [...tokenVerbs, ...groupVerbs, ...setVerbs, ...resolverVerbs];
+  return [
+    ...tokenVerbs,
+    ...groupVerbs,
+    ...setVerbs,
+    ...resolverVerbs,
+    ...versionVerbs,
+  ];
 }

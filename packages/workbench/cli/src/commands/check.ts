@@ -127,6 +127,7 @@ async function collectRelational(project: Project): Promise<Diagnostic[]> {
     targets: readTargets(project),
     exporters: project.kernel.services.get<ExporterService>(EXPORTER_SERVICE),
     files: project.document.getFiles(),
+    versions: { tokensAt: project.document.getTokensAt },
   };
   const out: Diagnostic[] = [];
   for (const validator of [...builtinValidators, ...(registry?.list() ?? [])]) {

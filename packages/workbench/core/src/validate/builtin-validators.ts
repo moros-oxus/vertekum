@@ -1,4 +1,6 @@
+import type { ResolverDocument } from '../document/resolver-types';
 import type { Token } from '../document/types';
+import { materializeTokens } from '../dtcg/materialize';
 import { modifierOwners } from '../dtcg/ownership';
 import { ROOT_TOKEN } from '../dtcg/parse';
 import { isPointerObject, parsePointer } from '../dtcg/pointer';
@@ -8,11 +10,19 @@ import {
   referenceToPath,
   resolveValue,
 } from '../dtcg/references';
-import { referencedSetRefs, validateResolver } from '../dtcg/resolve';
-import { resolveExporterInput } from '../export/resolve-input';
+import {
+  referencedSetRefs,
+  resolveValues,
+  validateResolver,
+} from '../dtcg/resolve';
+import {
+  resolveExporterInput,
+  type VersionProjector,
+} from '../export/resolve-input';
 import { targetId } from '../export/target';
 import type { Diagnostic, Validator } from './validator';
 import { valueMatchesType } from './value-type';
+import { versionValidator } from './version-validator';
 
 /**
  * The validators DTCG itself mandates — always on, no install.
@@ -23,6 +33,48 @@ import { valueMatchesType } from './value-type';
  * must not depend on which extensions a project happens to install. The ADR-0030 registry remains
  * the seam for ADDITIONAL validators.
  */
+
+/**
+ * Every bundle a composition resolves to, labelled: the base, each modifier context — and, with a
+ * version axis, each other modifier's contexts under each non-default version, since a scheme
+ * file's v2 value only resolves in that pair.
+ */
+function bundlesOf(
+  name: string,
+  resolver: ResolverDocument,
+  tokens: Token[],
+  versions: VersionProjector | undefined,
+): Array<{ label: string; list: Token[] }> {
+  const input = resolveExporterInput(resolver, tokens, versions);
+  const out = [
+    { label: `${name}, base`, list: input.base },
+    ...input.variants.map((v) => ({
+      label: `${name}, ${v.modifier}=${v.context}`,
+      list: v.tokens,
+    })),
+  ];
+  const view = input.versions;
+  if (!view) return out;
+  for (const version of view.order) {
+    if (version === view.default) continue;
+    for (const [modifier, mod] of Object.entries(resolver.modifiers)) {
+      if (modifier === view.modifier) continue;
+      const contexts = Object.keys(mod.contexts);
+      const baseCtx = mod.default ?? contexts[0];
+      for (const context of contexts) {
+        if (context === baseCtx) continue;
+        const selection = { [modifier]: context, [view.modifier]: version };
+        out.push({
+          label: `${name}, ${modifier}=${context}, ${view.modifier}=${version}`,
+          list: materializeTokens(
+            resolveValues(resolver, selection, view.tokensAt(version)),
+          ),
+        });
+      }
+    }
+  }
+  return out;
+}
 
 /** Report references that do not resolve within one already-resolved bundle. */
 function check(
@@ -225,7 +277,7 @@ function checkPointers(
 export const aliasValidator: Validator = {
   id: 'core.references',
   name: 'Token references',
-  async validate({ tokens, resolvers }) {
+  async validate({ tokens, resolvers, versions }) {
     if (resolvers.size === 0) {
       // The flat model materialized against the merged collection at parse — read it directly.
       return [
@@ -237,15 +289,12 @@ export const aliasValidator: Validator = {
     const seen = new Set<string>();
     const out: Diagnostic[] = [];
     for (const [name, resolver] of resolvers) {
-      const input = resolveExporterInput(resolver, tokens);
-      const bundles = [
-        { label: `${name}, base`, list: input.base },
-        ...input.variants.map((v) => ({
-          label: `${name}, ${v.modifier}=${v.context}`,
-          list: v.tokens,
-        })),
-      ];
-      for (const { label, list } of bundles) {
+      for (const { label, list } of bundlesOf(
+        name,
+        resolver,
+        tokens,
+        versions,
+      )) {
         const found = [
           ...checkPointers(list, label, name),
           ...check(list, label, name),
@@ -324,13 +373,12 @@ function checkDeprecations(tokens: Token[], composition: string): Diagnostic[] {
 export const deprecationValidator: Validator = {
   id: 'core.deprecations',
   name: 'Deprecated tokens in use',
-  async validate({ tokens, resolvers }) {
+  async validate({ tokens, resolvers, versions }) {
     if (resolvers.size === 0) return checkDeprecations(tokens, 'flat');
     const seen = new Set<string>();
     const out: Diagnostic[] = [];
     for (const [name, resolver] of resolvers) {
-      const input = resolveExporterInput(resolver, tokens);
-      for (const list of [input.base, ...input.variants.map((v) => v.tokens)]) {
+      for (const { list } of bundlesOf(name, resolver, tokens, versions)) {
         for (const diagnostic of checkDeprecations(list, name)) {
           if (seen.has(diagnostic.message)) continue;
           seen.add(diagnostic.message);
@@ -507,4 +555,5 @@ export const builtinValidators: Validator[] = [
   deprecationValidator,
   resolverValidator,
   targetValidator,
+  versionValidator,
 ];

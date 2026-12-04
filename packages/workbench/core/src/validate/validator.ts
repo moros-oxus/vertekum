@@ -2,6 +2,7 @@ import type { ResolverDocument } from '../document/resolver-types';
 import type { Token } from '../document/types';
 import type { DtcgNode } from '../dtcg/parse';
 import type { ExporterService } from '../export/exporter';
+import type { VersionProjector } from '../export/resolve-input';
 import type { Target } from '../export/target';
 
 /** Service-registry key under which the validator registry is published. */
@@ -48,6 +49,11 @@ export interface ValidationInput {
    * `$extensions` payloads, carrier data. The token list cannot show an absence; the files can.
    */
   files?: Record<string, DtcgNode>;
+  /**
+   * The collection projected onto a version (token versions) — the document's `getTokensAt`. A
+   * validator resolving a composition with a version axis resolves each version's projection.
+   */
+  versions?: VersionProjector;
 }
 
 /** A registered check. Extensions register these; `vertekum check` runs every one. */

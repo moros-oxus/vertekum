@@ -113,6 +113,10 @@ export async function runPass(options: WatchOptions): Promise<PassResult> {
     tokens: project.document.getAllTokens(),
     resolvers: project.document.getResolvers(),
     files: project.document.getFiles(),
+    versions: {
+      tokensAt: project.document.getTokensAt,
+      filesAt: project.document.getFilesAt,
+    },
     only: options.target,
     extensions: project.kernel.commands.extensionsOf('build'),
     lowerings: project.kernel.services.get<TypeLoweringService>(

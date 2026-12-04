@@ -10,6 +10,7 @@ import {
   pruneEmptyAncestors,
   setNodeAt,
 } from '../dtcg/tree';
+import { projectFiles } from '../dtcg/versions';
 import { isGroupCodec, type TokenCodec } from './codec';
 import type { Command } from './commands';
 import {
@@ -43,6 +44,18 @@ export interface Document {
   getFiles(): Record<string, DtcgNode>;
   getToken(id: string): Token | undefined;
   getAllTokens(): Token[];
+  /**
+   * The collection projected onto a version (`dtcg/versions.ts`): every versioned token at its
+   * entry for the latest version at or before `version` in `order`, generation re-run on the
+   * projection. The collection as written (`getAllTokens()`) when no entry applies. Cached per
+   * (order, version) until the next change.
+   */
+  getTokensAt(order: readonly string[], version: string): Token[];
+  /** The raw files projected likewise — for exporters that hand files to an external tool. */
+  getFilesAt(
+    order: readonly string[],
+    version: string,
+  ): Record<string, DtcgNode>;
   /** The authoritative set list (insertion order); stable ref between mutations. */
   getSets(): string[];
   /** The authoritative resolver map by name; stable ref between mutations. */
@@ -92,6 +105,11 @@ export function createDocument(options?: {
   // Derived views, invalidated on every mutation so each returns a stable reference between
   // changes (safe for useSyncExternalStore, incl. the load→subscribe gap).
   let tokenList: Token[] | null = null;
+  // Per-version projections, keyed by order + version; null tokens = nothing applied (use the list).
+  let projections = new Map<
+    string,
+    { files: Record<string, DtcgNode>; tokens: Token[] | null }
+  >();
   let setsList: string[] | null = null;
   let resolversSnapshot: Map<string, ResolverDocument> | null = null;
 
@@ -102,14 +120,34 @@ export function createDocument(options?: {
   function emit(): void {
     version++;
     tokenList = null;
+    projections = new Map();
     setsList = null;
     resolversSnapshot = null;
     for (const listener of listeners) listener();
   }
 
   function allTokens(): Token[] {
-    if (tokenList === null) {
-      const { sets, resolvers } = partition(record());
+    if (tokenList === null) tokenList = parseAll(record());
+    return tokenList;
+  }
+
+  function projection(order: readonly string[], version: string) {
+    const key = `${order.join('\u0000')}\u0001${version}`;
+    let found = projections.get(key);
+    if (!found) {
+      const projected = projectFiles(record(), order, version);
+      found = {
+        files: projected.applied > 0 ? projected.files : record(),
+        tokens: projected.applied > 0 ? parseAll(projected.files) : null,
+      };
+      projections.set(key, found);
+    }
+    return found;
+  }
+
+  function parseAll(all: Record<string, DtcgNode>): Token[] {
+    {
+      const { sets, resolvers } = partition(all);
       // Generated tokens resolve their references in their compositions' scope (a brand's ramp
       // follows that brand's anchor) — so the parse needs the resolvers' structure.
       const scopes = expansionScopes(
@@ -120,9 +158,8 @@ export function createDocument(options?: {
           ]),
         ),
       );
-      tokenList = parseCollection(sets, codecList(), scopes);
+      return parseCollection(sets, codecList(), scopes);
     }
-    return tokenList;
   }
 
   /** The tree for a set, created on demand so a write to a new set does not silently vanish. */
@@ -449,6 +486,12 @@ export function createDocument(options?: {
     getAllTokens() {
       return allTokens();
     },
+    getTokensAt(order, version) {
+      return projection(order, version).tokens ?? allTokens();
+    },
+    getFilesAt(order, version) {
+      return projection(order, version).files;
+    },
     getSets() {
       if (setsList === null) {
         setsList = [...files.keys()]
@@ -473,6 +516,7 @@ export function createDocument(options?: {
     },
     invalidateDerived() {
       tokenList = null;
+      projections = new Map();
       setsList = null;
       resolversSnapshot = null;
       for (const listener of listeners) listener();

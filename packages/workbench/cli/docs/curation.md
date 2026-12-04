@@ -52,7 +52,7 @@ never a silent string write.
 | Verb                            | Does                                                | Flags                                   |
 | ------------------------------- | --------------------------------------------------- | --------------------------------------- |
 | `token add <path> <value>`      | create a token at a dotted path                     | `--type <type>` (required unless a group above declares one), `--description <text>`, `--set <set>` (default: the first set) |
-| `token set <path> [value]`      | change a token's value, type, or description        | `--type <type>`, `--description <text>` (omit `value` when only these change), `--set <set>` |
+| `token set <path> [value]`      | change a token's value, type, or description        | `--type <type>`, `--description <text>` (omit `value` when only these change), `--set <set>`, `--version <version>` (the value for a version, beside `$value`) |
 | `token remove <path>`           | delete a token                                      | `--set <set>`                           |
 | `token move <path> <set>`       | move a token to another set (set = file)            | `--from <set>`                          |
 | `token rename <from> <to>`      | rename a token **or group**, rewriting every reference to it | `--allow-group`                  |
@@ -103,6 +103,28 @@ no node of its own. `token set` on one writes an **override** — a real token a
 path, which replaces the generated one while its siblings keep generating — and
 `token remove` on the override brings the generated token back. `token add`, `remove`,
 `move` and `rename` refuse a generated token and name those two routes instead.
+
+### Versions
+
+`token set <path> <value> --version v2` stores the token's value for version `v2` beside its
+`$value` (`$extensions["org.vertekum.version"]`), leaving `$value` alone. The version must be a
+context of a composition's `version` modifier. The first version writes `$value`; a value equal
+to `$value` removes the entry. It refuses `--type` and `--description` (a version never changes
+a token's type, and the description is the token's), and a generated token (version its anchor
+or its payload instead). See `@vertekum/core`'s resolver documentation, "Variants that run side
+by side".
+
+## `version` verbs
+
+| Verb | Does | Options |
+| ---- | ---- | ------- |
+| `version retire <version>` | fold the oldest version into `$value` and remove it from every composition declaring it | — |
+
+Each token's `$value` becomes the value the next version resolves to, payloads take that
+version's patch, and entries it no longer needs go. The context leaves every resolver, and the
+default moves on; with one version left, the `version` modifier goes too. It refuses a version
+that isn't the oldest, a version context that loads files, and a composition that loads a
+folded file without declaring the version (its values would change).
 
 ## `group` verbs
 

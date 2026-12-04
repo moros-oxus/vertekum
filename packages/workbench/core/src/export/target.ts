@@ -7,7 +7,7 @@ import type { CommandExtension } from '../shell/types';
 import type { ExporterInput, ExporterService, OutputFile } from './exporter';
 import { lowerInput, type TypeLoweringService } from './lowering';
 import { presentInterchange } from './present';
-import { resolveExporterInput } from './resolve-input';
+import { resolveExporterInput, type VersionProjector } from './resolve-input';
 
 /**
  * A configured, repeatable export target (ADR-0018): which exporter runs, over which composition,
@@ -68,6 +68,16 @@ export async function runTargets(
      * exporter only ever sees standard DTCG types.
      */
     lowerings?: TypeLoweringService;
+    /**
+     * The collection projected onto a version (token versions) — the document's `getTokensAt` and
+     * `getFilesAt`. Without it, a composition's version axis resolves the collection as written.
+     */
+    versions?: VersionProjector & {
+      filesAt(
+        order: readonly string[],
+        version: string,
+      ): Record<string, DtcgNode>;
+    };
   },
 ): Promise<TargetResult[]> {
   const selected = targets.filter((t) =>
@@ -96,12 +106,17 @@ export async function runTargets(
         if (!resolver) {
           throw new Error(`unknown composition '${name}'`);
         }
-        const resolved = resolveExporterInput(resolver, ctx.tokens);
+        const resolved = resolveExporterInput(
+          resolver,
+          ctx.tokens,
+          ctx.versions,
+        );
         return {
           name,
           base: resolved.base,
           variants: resolved.variants,
           resolver,
+          ...(resolved.versions ? { versions: resolved.versions } : {}),
         };
       });
       const [first] = compositions;
@@ -110,6 +125,7 @@ export async function runTargets(
         variants: first?.variants ?? [],
         resolver: first?.resolver ?? emptyResolver(),
         tokens: ctx.tokens,
+        ...(first?.versions ? { versions: first.versions } : {}),
         compositions,
       };
     } else if (target.composition === undefined) {
@@ -124,7 +140,7 @@ export async function runTargets(
       if (!resolver) {
         throw new Error(`unknown composition '${target.composition}'`);
       }
-      input = resolveExporterInput(resolver, ctx.tokens);
+      input = resolveExporterInput(resolver, ctx.tokens, ctx.versions);
     }
     // Prepared per exporter: a presentation may answer for this exporter alone; everything else
     // is lowered. Identity when no chain and no lowerings exist.
@@ -138,6 +154,27 @@ export async function runTargets(
             target.exporter,
             ctx.lowerings,
           );
+    // Per version, the staged files are the projection's, staged the same way.
+    const projector = ctx.versions;
+    const view = input.versions;
+    if (view && projector && ctx.files !== undefined) {
+      input = {
+        ...input,
+        versions: {
+          ...view,
+          filesAt: (version) => {
+            const tokens = projector.tokensAt(view.order, version);
+            return presentInterchange(
+              interchangeFiles(projector.filesAt(view.order, version), tokens),
+              tokens,
+              ctx.extensions ?? [],
+              target.exporter,
+              ctx.lowerings,
+            );
+          },
+        },
+      };
+    }
     const prepared = ctx.lowerings ? lowerInput(input, ctx.lowerings) : input;
     const files = await exporter.transform({
       ...prepared,

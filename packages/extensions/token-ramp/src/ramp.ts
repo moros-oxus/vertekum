@@ -16,7 +16,8 @@ import {
  *   curve from `lightness.first` to `lightness.last` (`L = first + (last − first) · t^ease`).
  *   The step number is therefore a lightness — a contrast duty — never a measure of saturation.
  * - **The anchor is kept, never repainted.** It lands on the step whose ladder L is nearest its
- *   own L, and that step carries the anchor itself: the reference when the anchor is authored as
+ *   own L — or on the step `anchorStep` pins (the ladder re-fitted on each side when the anchor's L
+ *   doesn't fit between that step's neighbours) — and that step carries the anchor itself: the reference when the anchor is authored as
  *   one (`{color.brand.teal}` — the step is an alias to the named colour, so exporters keep the
  *   link), else the colour exactly (its own L, C, h, hex). The ladder only positions it.
  * - **C (chroma)** arches through the anchor:
@@ -139,6 +140,12 @@ export interface RampPayload {
   scalar: string;
   /** Degrees of dark-side hue rotation, reached at the last step. Default 0 (hue held). */
   hueDrift?: number;
+  /**
+   * Pin the anchor to this step name (`"500"`). The ladder is re-fitted on each side of it, so the
+   * step keeps its meaning whatever the anchor's lightness — a version that recolours the anchor
+   * leaves every alias to a step pointing at the same role. Absent: the nearest-lightness step.
+   */
+  anchorStep?: string;
   /** A named physics profile from settings; absent → `defaultProfile` → the base alone. */
   profile?: string;
   /** Per-ramp overrides of the configured physics. */
@@ -406,7 +413,12 @@ export function computeRamp(
   resolvedAnchor: unknown,
   context: RampContext = {},
 ):
-  | { stops: Record<string, RampValue>; alphaError?: RampAlphaError }
+  | {
+      stops: Record<string, RampValue>;
+      /** The step the anchor landed on (or was pinned to). */
+      anchorStep: string;
+      alphaError?: RampAlphaError;
+    }
   | { error: string } {
   const scale = parseScalar(payload.scalar);
   if ('error' in scale) return scale;
@@ -429,16 +441,9 @@ export function computeRamp(
     return first + (last - first) * t ** ease;
   });
 
-  // The anchor lands on the step whose ladder L is nearest its own.
-  let anchorIndex = 0;
-  for (let i = 1; i < n; i++) {
-    if (
-      Math.abs((ladderL[i] as number) - anchor.l) <
-      Math.abs((ladderL[anchorIndex] as number) - anchor.l)
-    ) {
-      anchorIndex = i;
-    }
-  }
+  const placed = placeAnchor(names, ladderL, anchor.l, payload.anchorStep);
+  if ('error' in placed) return placed;
+  const { anchorIndex } = placed;
 
   const firstL = ladderL[0] as number;
   // Solved so C(first) = lightFraction × Cₐ regardless of where the anchor landed.
@@ -502,8 +507,9 @@ export function computeRamp(
     };
   });
 
+  const anchorStep = names[anchorIndex] as string;
   const alpha = alphaFor(config, payload);
-  if (!alpha || 'error' in alpha) return { stops: out };
+  if (!alpha || 'error' in alpha) return { stops: out, anchorStep };
   // The solid colour each alpha twin derives from: the computed stop, or the anchor's colour on
   // its own step (whose solid value may be a reference).
   const solidAt = (index: number): RampStop =>
@@ -530,8 +536,63 @@ export function computeRamp(
       context.background ??
       (isReference(alpha.background) ? undefined : alpha.background),
   });
-  if ('alphaError' in series) return { stops: out, ...series };
-  return { stops: { ...out, ...series.stops } };
+  if ('alphaError' in series) return { stops: out, anchorStep, ...series };
+  return { stops: { ...out, ...series.stops }, anchorStep };
+}
+
+/**
+ * Where the anchor sits. Unpinned: the step whose ladder L is nearest its own, the ladder as is.
+ * Pinned (`anchorStep`): that step. The ladder is kept while the anchor's L fits between the
+ * pinned step's neighbours — the ramp stays ordered, and pinning a ramp whose anchor already sits
+ * there changes nothing. Otherwise it is re-fitted IN PLACE on each side — the lighter steps' L
+ * mapped linearly from [first, L(pin)] onto [first, Lₐ], the darker ones from [L(pin), last] onto
+ * [Lₐ, last] — so the endpoints and each side's spacing shape are kept, and the pinned step's L
+ * is the anchor's.
+ */
+function placeAnchor(
+  names: string[],
+  ladderL: number[],
+  anchorL: number,
+  pin: string | undefined,
+): { anchorIndex: number } | { error: string } {
+  const n = names.length;
+  if (pin === undefined) {
+    let anchorIndex = 0;
+    for (let i = 1; i < n; i++) {
+      if (
+        Math.abs((ladderL[i] as number) - anchorL) <
+        Math.abs((ladderL[anchorIndex] as number) - anchorL)
+      ) {
+        anchorIndex = i;
+      }
+    }
+    return { anchorIndex };
+  }
+  const k = names.indexOf(pin);
+  if (k < 0) {
+    return {
+      error: `anchorStep '${pin}' is not a step — the steps are ${names.join(', ')}`,
+    };
+  }
+  // The ladder runs light → dark: the anchor fits when it is darker than the step before and
+  // lighter than the step after.
+  const fits =
+    (k === 0 || anchorL < (ladderL[k - 1] as number)) &&
+    (k === n - 1 || anchorL > (ladderL[k + 1] as number));
+  if (fits) return { anchorIndex: k };
+  const first = ladderL[0] as number;
+  const last = ladderL[n - 1] as number;
+  const at = ladderL[k] as number;
+  for (let i = 0; i < n; i++) {
+    if (i === k) continue;
+    const L = ladderL[i] as number;
+    ladderL[i] =
+      i < k
+        ? first + ((L - first) * (anchorL - first)) / (at - first)
+        : last + ((L - last) * (anchorL - last)) / (at - last);
+  }
+  ladderL[k] = anchorL;
+  return { anchorIndex: k };
 }
 
 /** A stored DTCG colour object — the shape a pointer can address `colorSpace`/`components` in. */

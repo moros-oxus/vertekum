@@ -107,7 +107,82 @@ no `composition` is **flat**: all tokens, no resolution.
 
 Some variants of a theme share a site, or a page, with the theme they vary: a marketing
 **sub-theme** that restyles a few tokens, or a **version** of a brand's theme rolled out
-alongside the current one while pages move over. Model each as a **modifier** using the
+alongside the current one while pages move over.
+
+### Versions: the value stored in the token
+
+A version gives a token a second value under the same name. The value sits beside `$value`,
+in the token's own file:
+
+```json
+"accent": {
+  "$type": "color",
+  "$value": { "colorSpace": "oklch", "components": [0.69, 0.11, 188], "alpha": 1 },
+  "$extensions": {
+    "org.vertekum.version": {
+      "v2": { "colorSpace": "oklch", "components": [0.55, 0.15, 300], "alpha": 1 }
+    }
+  }
+}
+```
+
+The **axis** is a modifier named `version` in each composition that has versions. Its contexts
+are the versions, in order, and usually load nothing:
+
+```json
+"modifiers": {
+  "version": { "contexts": { "v1": [], "v2": [] }, "default": "v1" }
+},
+"resolutionOrder": [ …, { "$ref": "#/modifiers/version" } ]
+```
+
+- **A version is the collection as of that version.** Under `v2`, every token takes its `v2`
+  entry, and everything else runs unchanged: references, generated tokens, the other
+  modifiers.
+- **Light and dark come free.** A colour-scheme file versions its own tokens, so a `v2` value
+  can differ between schemes.
+- **Generated tokens follow.** A ramp anchored on a versioned colour regenerates under `v2`, in
+  its own scheme's file, with the same step names. To keep the anchor on one step whatever its
+  lightness, pin it with the ramp's `anchorStep`.
+- **A group carrying a generator payload** can patch the payload for a version:
+  `"org.vertekum.version": { "v2": { "org.vertekum.generate/ramp": { "hueDrift": -30 } } }`.
+- **Order matters.** A token's value under a version is its entry for the latest version at or
+  before it, else `$value`. So `v3` keeps a `v2` value unless it names its own.
+- **A version never changes a token's type.** An entry is a value of the token's own `$type`; a
+  token whose type would differ is a different token. A version never removes a token either:
+  that is `$deprecated`.
+- **Entries in a shared file** apply in every composition that declares that version. A
+  composition without a `version` modifier sees `$value`, and `check` warns that it does.
+
+Other tools read `$value` and ignore the extension, so they see the first version.
+
+**Set a value:** `vertekum token set <path> <value> --version v2`. The first version writes
+`$value`, and a value equal to `$value` removes the entry.
+
+**Retire a version:** `vertekum version retire v1`. Each token's `$value` becomes its `v2` value,
+payloads take their `v2` patch, the context leaves every resolver, and the default moves to
+`v2`. With one version left, the `version` modifier goes too. Nothing is re-pointed, because
+no name changed.
+
+`check` reports:
+
+| Code | Severity | When |
+| --- | --- | --- |
+| `version/unknown` | error | An entry names a version that no composition loading the file declares. |
+| `version/invalid-value` | error | A literal entry isn't a value of the token's type. |
+| `version/no-axis` | warning | A composition loads a file with entries but declares no `version` modifier. |
+
+References in entries are checked like any reference, in every version, scheme by scheme.
+
+**For Figma**, every variable keeps its name and collection. A mode whose value comes from a
+versioned token aliases an entry in a hidden collection, `version/<composition>`, with one
+mode per version, so a designer picks the version once. **For CSS through Terrazzo**, each
+permutation resolves against its version, so `[color-scheme: dark, version: v2]` gets the
+dark file's `v2` values.
+
+### Overrides: the variant loads files
+
+A variant that replaces whole files, rather than values, is a **modifier** using the
 *override* pattern:
 
 - its default context loads nothing, so the default selection is the theme as it is;
@@ -116,34 +191,28 @@ alongside the current one while pages move over. Model each as a **modifier** us
 
 ```json
 "modifiers": {
-  "version": {
+  "sub-theme": {
     "contexts": {
-      "v1": [],
-      "v2": [{ "$ref": "acme/v2/theme.json" }, { "$ref": "acme/v2/palette.json" }]
+      "standard": [],
+      "skin": [{ "$ref": "acme/sub-theme/skin.json" }]
     },
-    "default": "v1"
+    "default": "standard"
   }
-},
-"resolutionOrder": [
-  { "$ref": "#/sets/core" },
-  { "$ref": "#/sets/theme" },
-  { "$ref": "#/modifiers/version" }
-]
+}
 ```
 
-A context is selected per subtree at runtime, like any other modifier, so v1 and v2 can sit
-on one page. A fix to the default sets reaches every context that doesn't override the
-path.
+A context is selected per subtree at runtime, like any other modifier, so the variants can sit
+on one page. A fix to the default sets reaches every context that doesn't override the path.
+An override file loads whatever the other modifiers select, so its values can't differ between
+schemes, and a generated token in it is generated once. For a version, prefer values in the
+token.
 
 **Not** a copied resolver (a second composition whose files drift from the first) and
 **not** a branch or a separate package line (every shared fix cherry-picked twice). Choose
 a separate composition only when the variant never shares a page with the theme it
 varies.
 
-**Retiring a version:** move each `v2` file's tokens into the default sets, replacing the
-v1 values, then remove the modifier. The default selection now resolves to what `v2` did.
-
 **For Figma**, set the modifier's overrides to `behind-set` in the Figma exporter's options
 (`@vertekum/ext-export-figma`). Design files stay bound to the set's variables while the
-version rolls out and after it retires, because a new override, or a retired modifier,
+variant rolls out and after it retires, because a new override, or a retired modifier,
 never moves a variable.

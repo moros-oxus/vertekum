@@ -38,6 +38,11 @@ const TOKENS_SKILL_MUST_MENTION = [
   // variants that run side by side
   'version',
   'behind-set',
+  // token versions
+  '--version',
+  'version retire',
+  'anchorStep',
+  'org.vertekum.version',
 ];
 
 test('the tokens skill names every capability family', () => {

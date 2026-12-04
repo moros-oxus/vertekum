@@ -152,6 +152,7 @@ test('the kernel seeds core’s curation verbs before any extension activates', 
     'resolver order',
     'resolver default',
     'resolver list',
+    'version retire',
   ]);
 });
 

@@ -81,6 +81,10 @@ export async function runBuild(options: BuildOptions): Promise<number> {
     tokens: project.document.getAllTokens(),
     resolvers: project.document.getResolvers(),
     files: project.document.getFiles(),
+    versions: {
+      tokensAt: project.document.getTokensAt,
+      filesAt: project.document.getFilesAt,
+    },
     only: options.target,
     // The build command's extension chain: handlers present tokens at interchange (core
     // consults them once per staged token), so a custom type reaches every exporter.

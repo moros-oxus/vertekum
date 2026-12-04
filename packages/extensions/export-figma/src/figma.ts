@@ -67,6 +67,7 @@ export const figmaExporter: Exporter = {
             base: input.base,
             variants: input.variants,
             resolver: input.resolver,
+            ...(input.versions ? { versions: input.versions } : {}),
           },
         ];
     // Ownership is decided ONCE, across every composition: a path one composition's modifier
@@ -110,6 +111,7 @@ export const figmaExporter: Exporter = {
           variants: composition.variants,
           resolver: composition.resolver,
           tokens: input.tokens,
+          ...(composition.versions ? { versions: composition.versions } : {}),
         },
         {
           composition: composition.name || undefined,

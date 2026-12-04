@@ -84,8 +84,9 @@ an override, drop its mark.
 
 | Field | Values | Required | Meaning |
 | --- | --- | --- | --- |
-| `anchor` | a colour (`"#1DB1A8"`, a stored colour object) or a reference (`"{brand.accent}"`) | yes | The brand colour the ramp is built from. It is never repainted — its step carries it as authored: a reference stays a reference (the step aliases the named colour, in CSS and design tools alike), a colour stays that exact colour. A reference resolves in the ramp's own file first, then in the files its compositions resolve it with, then across the collection — so each brand's ramp follows its own anchor even where brands define the same path. |
-| `scalar` | a stepped range, `"min-max/step"` (`"100-1000/100"`, `"050-500/50"` — leading zeros pad the names) | yes | The step names. The anchor's position is derived, never declared: it lands on the step whose ladder lightness is nearest its own. |
+| `anchor` | a colour (`"#1DB1A8"`, a stored colour object) or a reference (`"{brand.accent}"`) | yes | The brand colour the ramp is built from. It is never repainted — its step carries it as authored: a reference stays a reference (the step aliases the named colour, in CSS and design tools alike), a colour stays that exact colour. A reference resolves in the ramp's own file first, then in the files its compositions resolve it with (each modifier at its default context), then across the collection — so each brand's ramp follows its own anchor even where brands define the same path. A versioned anchor regenerates the ramp per version — see [Versions](#versions). |
+| `scalar` | a stepped range, `"min-max/step"` (`"100-1000/100"`, `"050-500/50"` — leading zeros pad the names) | yes | The step names. The anchor lands on the step whose ladder lightness is nearest its own, unless `anchorStep` pins it. |
+| `anchorStep` | a step name (`"500"`) | no | Pins the anchor to that step, so the step keeps its meaning whatever the anchor's lightness. The ladder is kept while the anchor's lightness fits between the step's neighbours (pinning an anchor where it already sits changes nothing); otherwise it is re-fitted on each side so the step's lightness is the anchor's, both ends kept. Use it when aliases to steps (`{color.teal.800}`) must keep their role across a version that recolours the anchor. |
 | `hueDrift` | degrees (number) | no (default `0`) | Dark-side hue rotation, reached in full at the last step. Deep yellows drift toward orange instead of going olive. |
 | `profile` | a name from [`profiles`](#settings) | no | Which physics profile this ramp uses. Absent → `defaultProfile` → the base settings alone. An unknown name is an error, never a fallback. |
 | `ladder`, `lightness`, `lightFraction`, `darkExponent`, `gamut` | as in [settings](#settings) | no | Per-ramp overrides of the configured physics. |
@@ -198,14 +199,36 @@ Alpha stops are overridden, committed and checked by name like any stop. A twin
 follows its *computed* solid stop, never an override of it. A schema that names both
 series in dfn: `color.<hue>.[100-1000/100 | A(100-1000/100)]`.
 
+## Versions
+
+A collection's tokens may carry a value per version beside `$value`
+(`$extensions["org.vertekum.version"]` — see `@vertekum/core`'s resolver documentation). A
+ramp follows them with no extra authoring:
+
+- **A versioned anchor regenerates the ramp** under that version, with the same step names, in
+  the ramp's own file — so a light and a dark palette each regenerate in their own ladder.
+- **A group can patch its payload for a version:**
+  `"org.vertekum.version": { "v2": { "org.vertekum.generate/ramp": { "hueDrift": -30 } } }`.
+- **The anchor can land on another step** when its lightness changes, and every alias to a step
+  would then change meaning. `check` warns (`ramp/anchor-step-moved`); pin it with
+  `anchorStep`.
+- **`ramp build` writes each committed stop's version entries** wherever a version's stop
+  differs, so committed files still carry every version. `ramp build --check` compares them
+  too.
+
 ## What `check` enforces
 
 - The payload's shape (its own schema, diagnostics under the `ramp/*` domain).
 - `ramp/invalid-scalar` — the range does not parse or yields fewer than two steps.
 - `ramp/unknown-profile` — the payload (or `defaultProfile`) names a profile the
   settings do not define; the message lists what is defined.
-- `ramp/unresolved-anchor` — the anchor reference dangles or is not a colour. A
-  virtual ramp must be loud when it cannot compute, never silently absent.
+- `ramp/unresolved-anchor` — the anchor reference dangles or is not a colour, or
+  `anchorStep` names no step. A virtual ramp must be loud when it cannot compute, never
+  silently absent.
+- `ramp/anchor-step-moved` (warning) — an unpinned anchor lands on another step in some
+  version than in the default one; the message names both and the `anchorStep` that pins it.
+- Every version's projection is checked like the collection as written: a payload patch
+  must compute too (its findings name the version).
 - `ramp/unknown-stop` (warning) — a child of the ramp group that is not a step of
   the scalar (`color.teal.30` under `100-1000/100`): it overrides nothing, and is
   most often a typo.

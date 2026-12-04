@@ -32,6 +32,13 @@ hex. The ladder positions the anchor; it never repaints it, and neither does gam
 mapping (§5). This is why anchors legitimately land on different steps in different families: a
 naturally light brand yellow lands high, a deep brand charcoal lands low.
 
+`anchorStep` pins the anchor instead. While the anchor's lightness fits between the pinned
+step's neighbours the ladder is kept, so pinning an anchor where it already sits changes
+nothing. When it doesn't fit, the ladder is re-fitted on each side of the pinned step: the lighter steps' lightness is mapped linearly from `[first, L(step)]` onto
+`[first, Lₐ]`, the darker ones from `[L(step), last]` onto `[Lₐ, last]`. The ends stay where
+they were, each side keeps its spacing shape, and the step means the same role whatever the
+anchor's lightness. That matters when the anchor changes, as in a new version of a brand.
+
 ## 4. Chroma arches through the anchor
 
 Saturation must fall toward both ends — pale washes and deep shades are less
@@ -186,3 +193,8 @@ the CI guard for a moved anchor; overrides are never stale. Under `--json`, both
 modes emit every ramp as `data.ramps` — its effective stops and the overridden steps,
 the machine-readable value source. A ramp group may also carry its own `$root` token;
 it parses as the group's value beside the generated stops.
+
+With token versions, a committed stop carries its version entries
+(`"org.vertekum.version": { "v2": … }`) wherever a version's stop differs from the value it
+would otherwise inherit. A committed stop is an authored token, so without them a version
+would keep its `$value` rather than regenerate it.

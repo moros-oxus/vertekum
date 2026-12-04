@@ -1,7 +1,11 @@
 import { tokenId } from '../document/identity';
 import type { Token } from '../document/types';
 import { type DtcgNode, exportPath } from '../dtcg/parse';
-import type { ExporterInput, ResolvedComposition } from './exporter';
+import type {
+  ExporterInput,
+  ResolvedComposition,
+  VersionView,
+} from './exporter';
 
 /**
  * Lowering: a custom type expressed in standard DTCG types, declared ONCE by the type's owner and
@@ -135,8 +139,25 @@ export function lowerInput(
   lowerings: TypeLoweringService,
 ): ExporterInput {
   if (lowerings.list().length === 0) return input;
+  // Each version's projection is lowered once, on first use.
+  const lowerVersions = (v: VersionView | undefined) => {
+    if (!v) return {};
+    const lowered = new Map<string, Token[]>();
+    const tokensAt = (version: string): Token[] => {
+      let list = lowered.get(version);
+      if (!list) {
+        list = lowerTokens(v.tokensAt(version), lowerings);
+        lowered.set(version, list);
+      }
+      return list;
+    };
+    const resolveAt = (selection: Record<string, string>): Token[] =>
+      lowerTokens(v.resolveAt(selection), lowerings);
+    return { versions: { ...v, tokensAt, resolveAt } };
+  };
   const lowerComposition = (c: ResolvedComposition): ResolvedComposition => ({
     ...c,
+    ...lowerVersions(c.versions),
     base: lowerTokens(c.base, lowerings),
     variants: c.variants.map((v) => ({
       ...v,
@@ -151,6 +172,7 @@ export function lowerInput(
       tokens: lowerTokens(v.tokens, lowerings),
     })),
     tokens: lowerTokens(input.tokens, lowerings),
+    ...lowerVersions(input.versions),
     ...(input.compositions
       ? { compositions: input.compositions.map(lowerComposition) }
       : {}),

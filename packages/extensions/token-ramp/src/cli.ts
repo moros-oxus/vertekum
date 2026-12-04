@@ -3,6 +3,9 @@ import {
   type Document,
   type DtcgNode,
   restoreFiles,
+  type Token,
+  VERSION_EXTENSION,
+  versionAxis,
 } from '@vertekum/core';
 import {
   aliasTarget,
@@ -26,6 +29,11 @@ import {
  * `$root`. `--check` compares the marked stops against a fresh computation and fails on
  * staleness — the CI guard. Overrides are never stale, and a step with no child is virtual —
  * served by the codec.
+ *
+ * Token versions: a committed stop is an authored token, so a version's projection would keep its
+ * `$value` rather than regenerate it. So each stop is written with its version entries too — the
+ * stop computed in every version's projection, recorded wherever it differs from the value that
+ * version would otherwise inherit (`$value`, or an earlier version's entry).
  *
  * The handler edits the raw trees (the file is the model) and applies them as one undoable
  * command; the runner owns persistence, `--dry-run`, `--json`, and refuses a change that would
@@ -56,24 +64,34 @@ export function rampBuildCommand(
         throw new Error('no ramp payloads in the collection');
       }
 
-      const computed: Computed[] = [];
-      for (const carrier of carriers) {
-        const payload = carrier.payload as RampPayload;
-        const ramp = computeRamp(
-          payload,
-          settings(),
-          followAliases(payload.anchor, tokens),
-          rampContext(
-            payload,
+      const computed: Computed[] = compute(files, tokens, settings()).map(
+        (ramp) => ({ ...ramp, versions: {} }),
+      );
+      // Each version's stops, recorded where they differ from what that version would inherit.
+      for (const doc of document.getResolvers().values()) {
+        const axis = versionAxis(doc);
+        if (!axis) continue;
+        let previous = new Map(computed.map((r) => [keyOf(r), r.stops]));
+        for (const version of axis.order) {
+          const at = compute(
+            document.getFilesAt(axis.order, version),
+            document.getTokensAt(axis.order, version),
             settings(),
-            (value) => followAliases(value, tokens),
-            (value) => aliasTarget(value, tokens),
-          ),
-        );
-        if ('error' in ramp) {
-          throw new Error(`'${carrier.path.join('.')}': ${ramp.error}`);
+            version,
+          );
+          const current = new Map(at.map((r) => [keyOf(r), r.stops]));
+          for (const ramp of computed) {
+            const stops = current.get(keyOf(ramp));
+            const before = previous.get(keyOf(ramp));
+            if (!stops || !before) continue;
+            for (const [name, stop] of Object.entries(stops)) {
+              if (JSON.stringify(stop) === JSON.stringify(before[name]))
+                continue;
+              ramp.versions[name] = { ...ramp.versions[name], [version]: stop };
+            }
+          }
+          previous = current;
         }
-        computed.push({ ...carrier, stops: ramp.stops });
       }
 
       if (ctx.options.check === true) {
@@ -84,9 +102,14 @@ export function rampBuildCommand(
             if (!(name in ramp.stops)) continue; // a step the scalar no longer names
             const stop = ramp.stops[name];
             const child = node?.[name] as DtcgNode | undefined;
+            const entries = (child?.$extensions as DtcgNode | undefined)?.[
+              VERSION_EXTENSION
+            ];
             if (
               child?.$type !== 'color' ||
-              JSON.stringify(child.$value) !== JSON.stringify(stop)
+              JSON.stringify(child.$value) !== JSON.stringify(stop) ||
+              JSON.stringify(entries ?? {}) !==
+                JSON.stringify(ramp.versions[name] ?? {})
             ) {
               stale.push(`${ramp.path.join('.')}.${name}`);
             }
@@ -116,10 +139,14 @@ export function rampBuildCommand(
             kept++;
             continue;
           }
+          const entries = ramp.versions[name];
           node[name] = {
             $type: 'color',
             $value: stop,
-            $extensions: { [RAMP_KEY]: COMMITTED },
+            $extensions: {
+              [RAMP_KEY]: COMMITTED,
+              ...(entries ? { [VERSION_EXTENSION]: entries } : {}),
+            },
           };
           stops++;
         }
@@ -135,7 +162,43 @@ export function rampBuildCommand(
   };
 }
 
-type Computed = RampCarrier & { stops: Record<string, unknown> };
+type Computed = RampCarrier & {
+  stops: Record<string, unknown>;
+  /** Per stop, the version entries a committed stop carries (version → stop). */
+  versions: Record<string, Record<string, unknown>>;
+};
+
+const keyOf = (ramp: { set: string; path: string[] }) =>
+  `${ramp.set}\u0000${ramp.path.join('.')}`;
+
+/** Every carrier's computed stops over one view of the collection (as written, or a version's). */
+function compute(
+  files: Record<string, DtcgNode>,
+  tokens: Token[],
+  config: RampConfig,
+  version?: string,
+): Array<RampCarrier & { stops: Record<string, unknown> }> {
+  return rampCarriers(files).map((carrier) => {
+    const payload = carrier.payload as RampPayload;
+    const ramp = computeRamp(
+      payload,
+      config,
+      followAliases(payload.anchor, tokens),
+      rampContext(
+        payload,
+        config,
+        (value) => followAliases(value, tokens),
+        (value) => aliasTarget(value, tokens),
+      ),
+    );
+    if ('error' in ramp) {
+      throw new Error(
+        `'${carrier.path.join('.')}'${version === undefined ? '' : ` (version '${version}')`}: ${ramp.error}`,
+      );
+    }
+    return { ...carrier, stops: ramp.stops };
+  });
+}
 
 /**
  * The machine-readable result both modes emit under `--json`: every ramp's EFFECTIVE stops — an

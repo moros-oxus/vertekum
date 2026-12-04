@@ -38,6 +38,32 @@ overlap the run contract: the runner owns placement and sources — the target's
 output directory, and the project's token files are the sources — so a colliding terrazzo
 key fails loudly rather than being silently dropped.
 
+## Token versions
+
+A token may carry a value per version beside its `$value`
+(`$extensions["org.vertekum.version"]`), the axis being the composition's `version` modifier
+(see `@vertekum/core`'s resolver documentation). A value that depends on the version *and*
+another modifier (a dark palette's v2 value) is beyond what one resolver can express. So
+terrazzo receives one resolver per version, each loading that version's files, and a plugin
+resolving a permutation resolves it with the resolver its `version` input names:
+
+```ts
+css({
+  permutations: [
+    { input: { 'color-scheme': 'dark', version: 'v2' }, prepare: (css) => `[data-color-scheme="dark"][data-version="v2"] {\n${css}\n}` },
+    // …
+  ],
+})
+```
+
+- Every version holds the same tokens under the same names, so nothing extra reaches the CSS:
+  each permutation's block just holds its version's values.
+- Everything else about the resolver (its modifiers, permutation ids) is the default
+  version's.
+- Each version costs one more terrazzo parse.
+- Plugins resolve permutations through the resolver's `apply`, which `@terrazzo/plugin-css` 2.x
+  does. A plugin that walks the token sets directly sees the default version.
+
 ## CSS names keep their token's case
 
 A custom property is named with the case its token path is authored in:
