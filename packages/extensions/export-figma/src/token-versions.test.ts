@@ -13,7 +13,8 @@ import MODEL_SCHEMA from './model.schema.json';
 /**
  * Token versions (a version's value stored in the token) in Figma: every variable keeps its name
  * and collection; a mode whose value comes from a versioned token aliases that token's entry in
- * the hidden `version/<composition>` collection, which holds its value in each version.
+ * the hidden `version` collection (`version/<composition>` in a merged model), which holds its
+ * value in each version.
  *
  * brand-a declares `version` (v1, v2 — empty contexts); brand-b doesn't. Shared `theme.json`.
  */
@@ -142,10 +143,10 @@ const hue = (value: unknown) => {
 test('a set variable keeps its name and collection, and aliases its version entry', async () => {
   const m = await model(collection(), ['brand-a']);
   expect(variableOf(m, 'colors', 'color/brand').alias).toEqual({
-    default: { collection: 'version/brand-a', name: 'colors/color/brand' },
+    default: { collection: 'version', name: 'colors/color/brand' },
   });
-  const entry = variableOf(m, 'version/brand-a', 'colors/color/brand');
-  expect(collectionOf(m, 'version/brand-a').modes).toEqual(['v1', 'v2']);
+  const entry = variableOf(m, 'version', 'colors/color/brand');
+  expect(collectionOf(m, 'version').modes).toEqual(['v1', 'v2']);
   expect(entry.hiddenFromPublishing).toBe(true);
   expect(hue(entry.valuesByMode.v1)).not.toBe(hue(entry.valuesByMode.v2));
 });
@@ -154,9 +155,9 @@ test('a scheme file’s versioned token gets its own entry, prefixed by its cont
   const m = await model(collection(), ['brand-a']);
   const tint = variableOf(m, 'scheme', 'tint');
   expect(tint.alias).toEqual({
-    dark: { collection: 'version/brand-a', name: 'scheme/dark/tint' },
+    dark: { collection: 'version', name: 'scheme/dark/tint' },
   });
-  const entry = variableOf(m, 'version/brand-a', 'scheme/dark/tint');
+  const entry = variableOf(m, 'version', 'scheme/dark/tint');
   expect(hue(entry.valuesByMode.v1)).toBe(hue(tint.valuesByMode.dark));
   expect(hue(entry.valuesByMode.v2)).not.toBe(hue(entry.valuesByMode.v1));
 });
@@ -166,7 +167,7 @@ test('an alias to a versioned token needs no entry: it follows its target', asyn
   expect(variableOf(m, 'theme', 'accent').alias).toEqual({
     default: { collection: 'colors', name: 'color/brand' },
   });
-  const names = collectionOf(m, 'version/brand-a').variables.map((v) => v.name);
+  const names = collectionOf(m, 'version').variables.map((v) => v.name);
   expect(names.sort()).toEqual([
     'colors/color/brand',
     'scheme/dark/tint',
@@ -176,7 +177,7 @@ test('an alias to a versioned token needs no entry: it follows its target', asyn
 
 test('an entry whose v2 value is a reference aliases that variable in v2', async () => {
   const m = await model(collection(), ['brand-a']);
-  const entry = variableOf(m, 'version/brand-a', 'theme/text');
+  const entry = variableOf(m, 'version', 'theme/text');
   expect(entry.alias).toEqual({
     v2: { collection: 'colors', name: 'color/brand' },
   });
@@ -201,11 +202,11 @@ test('beside a file-based v2 context, both live in the one version collection', 
   const m = await model(collection({ v2File: true }), ['brand-a'], {
     modifiers: { version: { overrides: 'behind-set' } },
   });
-  const names = collectionOf(m, 'version/brand-a').variables.map((v) => v.name);
+  const names = collectionOf(m, 'version').variables.map((v) => v.name);
   expect(names).toContain('accent');
   expect(names).toContain('colors/color/brand');
   expect(variableOf(m, 'theme', 'accent').alias).toEqual({
-    default: { collection: 'version/brand-a', name: 'accent' },
+    default: { collection: 'version', name: 'accent' },
   });
 });
 
@@ -216,7 +217,7 @@ test('without a version projection the model is unchanged — no entries', async
   const input = resolveExporterInput(resolver, document.getAllTokens());
   const [file] = await figmaExporter.transform({ ...input, target: 'figma' });
   const m = JSON.parse(file?.content ?? '{}') as FigmaModel;
-  expect(m.collections.map((c) => c.name)).not.toContain('version/brand-a');
+  expect(m.collections.map((c) => c.name)).not.toContain('version');
 });
 
 test('a versioned model is a valid draft.07 model', async () => {

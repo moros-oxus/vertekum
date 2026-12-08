@@ -20,8 +20,8 @@ export interface FigmaOptions {
   /**
    * Per modifier: where a path its contexts override lives. `own-collection` (default): in the
    * modifier's collection. `behind-set`: the set keeps the variable, aliased per composition into
-   * a hidden copy in `<modifier>/<composition>` — so a new override never moves a variable a
-   * design file is bound to.
+   * a hidden copy in `<modifier>/<composition>` (`<modifier>` in a model built from one
+   * composition) — so a new override never moves a variable a design file is bound to.
    */
   modifiers?: Record<string, { overrides?: 'own-collection' | 'behind-set' }>;
 }
@@ -118,6 +118,8 @@ export const figmaExporter: Exporter = {
           types: options.types,
           claimed,
           behindSet,
+          // Several compositions' copies sit side by side only in a merged model.
+          qualify: resolved.length > 1,
         },
       );
       built.push({ composition: composition.name, model, deps, copies });

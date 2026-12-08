@@ -154,6 +154,9 @@ options: { modifiers: { 'sub-theme': { overrides: 'behind-set' } } }
   copy of each path that composition's modifier overrides, its contexts as modes, with
   `modeSources`. A collection holds one composition's contexts only, so a frame can't pair one
   composition's set with another's modifier.
+- **A model built from one composition** names the collection `<modifier>` (`sub-theme`): there
+  is no other composition's copy to tell it from. If a set or a modifier's own collection
+  already holds that name, the copies keep `<modifier>/<composition>`, with a notice.
 - **A copy's value per context:** a context that overrides the path holds its value. One that
   doesn't (the empty default) holds what resolves beneath: the set's value, an alias where that
   is a reference. A copy never aliases its set's variable.
@@ -176,7 +179,8 @@ A token may carry a value per version beside its `$value`
 
 - **Every variable keeps its name and collection.** A mode whose value comes from a versioned
   token aliases that token's **entry** in a hidden collection, `version/<composition>`, with one
-  mode per version. A designer sets the version once, on that collection.
+  mode per version. A designer sets the version once, on that collection. A model built from one
+  composition names it `version`, as for behind-set copies.
 - **An entry belongs to the file holding the token**, and is named after the file's place in
   the composition: `<set>/<path>` for a set file (`palette/color/brand/500`),
   `<modifier>/<context>/<path>` for a context file (`color-scheme/dark/surface`). So a

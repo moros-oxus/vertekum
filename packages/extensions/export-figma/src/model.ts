@@ -154,6 +154,13 @@ export interface BuildModelOptions {
    * composition, `<modifier>/<composition>`.
    */
   behindSet?: Set<string>;
+  /**
+   * Whether a collection of this composition's hidden copies (behind-set copies, version entries)
+   * names the composition: `<modifier>/<composition>`. Default true — a model merging several
+   * compositions needs it to tell their copies apart; a model built from one composition passes
+   * false and names it `<modifier>`, unless a set or a modifier's own collection holds that name.
+   */
+  qualify?: boolean;
 }
 
 /**
@@ -592,20 +599,39 @@ export async function buildModelWithDeps(
       if (list.length > 0) behindOwners.set(path, list);
     }
   }
+  // A copies collection names its composition when the model merges several (`qualify`), or
+  // when its bare name is taken: by a set's collection, or by a modifier's own collection (one
+  // that claims a path here). Two kinds of collection never share a name.
+  const qualify = options.qualify ?? true;
+  const taken = new Set([
+    ...Object.keys(input.resolver.sets),
+    ...[...claimed.values()].filter((m) => !behindSet.has(m)),
+  ]);
   const copyOf = (modifier: string) =>
-    copyCollectionName(modifier, options.composition);
+    copyCollectionName(
+      modifier,
+      qualify || taken.has(modifier) ? options.composition : undefined,
+    );
   // Token versions (a version's value stored in the token): the composition's version axis.
   const versions =
     input.versions && input.versions.modifier in input.resolver.modifiers
       ? input.versions
       : undefined;
   const versionCollection = versions ? copyOf(versions.modifier) : undefined;
-  const copyNames = new Set(
-    [...behindSet]
-      .filter((m) => m in input.resolver.modifiers)
-      .map((m) => copyOf(m)),
+  const copyModifiers = new Set(
+    [...behindSet].filter((m) => m in input.resolver.modifiers),
   );
-  if (versionCollection) copyNames.add(versionCollection);
+  if (versions) copyModifiers.add(versions.modifier);
+  const copyNames = new Set([...copyModifiers].map((m) => copyOf(m)));
+  if (!qualify && options.composition) {
+    for (const modifier of copyModifiers) {
+      if (taken.has(modifier)) {
+        notices.push(
+          `collection '${modifier}' is taken — copies stay in '${copyOf(modifier)}'`,
+        );
+      }
+    }
+  }
   // The paths each file defines — which context of a modifier overrides a path.
   const pathsOfFile = new Map<string, Set<string>>();
   for (const token of input.tokens) {

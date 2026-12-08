@@ -175,10 +175,10 @@ no name changed.
 References in entries are checked like any reference, in every version, scheme by scheme.
 
 **For Figma**, every variable keeps its name and collection. A mode whose value comes from a
-versioned token aliases an entry in a hidden collection, `version/<composition>`, with one
-mode per version, so a designer picks the version once. **For CSS through Terrazzo**, each
-permutation resolves against its version, so `[color-scheme: dark, version: v2]` gets the
-dark file's `v2` values.
+versioned token aliases an entry in a hidden collection, `version/<composition>` (`version` in
+a model built from one composition), with one mode per version, so a designer picks the version
+once. **For CSS through Terrazzo**, each permutation resolves against its version, so
+`[color-scheme: dark, version: v2]` gets the dark file's `v2` values.
 
 ### Overrides: the variant loads files
 

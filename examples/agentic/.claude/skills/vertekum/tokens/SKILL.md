@@ -78,8 +78,8 @@ the names never change.
 - A version never changes a token's type, and never removes a token (that is `$deprecated`).
 - Retiring: `npx vertekum version retire v1` folds v2 into `$value` and removes the axis when one
   version is left. Nothing is re-pointed.
-- Figma: versions need no option. Variables keep their names; a hidden `version/<brand>`
-  collection holds the per-version values.
+- Figma: versions need no option. Variables keep their names; a hidden `version` collection
+  (`version/<brand>` in a model of several brands) holds the per-version values.
 
 A **sub-theme** (a variant that replaces whole files) is a modifier using the override pattern:
 the default context (`standard`) loads nothing, and each other context loads only the files that
