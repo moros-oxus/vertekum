@@ -1,5 +1,12 @@
 # @vertekum/figma-dialect-microsoft
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [[`e3181af`](https://github.com/moros-oxus/vertekum/commit/e3181af31f2d003f50dba6e07d341bb1f369aeac)]:
+  - @vertekum/ext-export-figma@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

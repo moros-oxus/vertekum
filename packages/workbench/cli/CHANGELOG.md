@@ -1,5 +1,15 @@
 # @vertekum/cli
 
+## 0.18.0
+
+### Patch Changes
+
+- [`e3181af`](https://github.com/moros-oxus/vertekum/commit/e3181af31f2d003f50dba6e07d341bb1f369aeac) Thanks [@tschemmer](https://github.com/tschemmer)! - A Figma model built from one composition names its hidden collections after the modifier alone — `sub-theme`, `version` — instead of `sub-theme/<composition>`, `version/<composition>`; a merged model keeps the suffix, and so does a copies collection whose bare name a set or a modifier's own collection already holds (with a notice). The agent skill says so.
+- Updated dependencies []:
+  - vertekum@0.3.0
+  - @vertekum/core@0.18.0
+  - @vertekum/server@0.3.0
+
 ## 0.17.0
 
 ### Minor Changes

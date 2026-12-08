@@ -1,5 +1,12 @@
 # @vertekum/ext-export-terrazzo
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @vertekum/core@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes
