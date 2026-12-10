@@ -1,5 +1,13 @@
 # @vertekum/ext-export-figma
 
+## 0.18.1
+
+### Patch Changes
+
+- [`963e5cd`](https://github.com/moros-oxus/vertekum/commit/963e5cd7434c75419db45cd7af6c15152b08e442) Thanks [@tschemmer](https://github.com/tschemmer)! - Shadows export as effect styles a design tool can apply directly: every layer is indexed (`0/color`, a one-layer shadow included), the colour is sRGB `{r,g,b,a}` like a COLOR variable, lengths are px strings, and a member authored as a reference to a variable is bound to it — so a shadow follows a mode and stays one style across compositions. Style lengths authored in rem now come out in px (a `1rem` font size is `"16px"`); an `em` letter spacing stays `em`.
+- Updated dependencies []:
+  - @vertekum/core@0.18.1
+
 ## 0.18.0
 
 ### Minor Changes
