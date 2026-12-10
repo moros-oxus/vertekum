@@ -78,7 +78,7 @@ export interface FigmaCollection {
 
 export interface FigmaStyleProperty {
   property: string;
-  /** Resolved value (CSS-ish primitive). */
+  /** Resolved value as a design tool applies it: lengths as px strings, an effect colour sRGB. */
   value: unknown;
   /** Bound member variable (slash name), when the member was authored as a reference. */
   variable?: string;
@@ -250,6 +250,11 @@ function px(value: { value: number; unit: string }): number {
     : value.value;
 }
 
+/** A length as a style member holds it: a px string, by the same rule as a FLOAT variable. */
+function pxString(value: { value: number; unit: string }): string {
+  return `${px(value)}px`;
+}
+
 async function figmaColor(value: unknown): Promise<unknown> {
   // A value that isn't a colour (an unresolved reference) converts to nothing — never a throw.
   const srgb = (await dtcg.values.convertColor(value, 'srgb')) as
@@ -307,10 +312,11 @@ function deprecationOf(
 }
 
 /**
- * Whether a design tool binds this text-style property to a variable of this type, so the style
+ * Whether a design tool binds this style property to a variable of this type, so the style
  * follows the mode. A bound letter spacing or line height is read as pixels, so those bind only
  * when the value is px — a line height is px when its variable was translated (`lineHeights`),
- * and a multiplier otherwise. Text case and decoration can't bind at all.
+ * and a multiplier otherwise. Text case and decoration can't bind at all. An effect layer's colour
+ * binds to a COLOR variable and its lengths to FLOAT ones; `inset` never binds.
  */
 const BINDABLE: Record<string, FigmaType> = {
   'font-family': 'STRING',
@@ -320,11 +326,22 @@ const BINDABLE: Record<string, FigmaType> = {
   'line-height': 'FLOAT',
 };
 
+/** An effect-style layer member (`<n>/<member>`) → the variable type it binds to. */
+const EFFECT_BINDABLE: Record<string, FigmaType> = {
+  color: 'COLOR',
+  offsetX: 'FLOAT',
+  offsetY: 'FLOAT',
+  blur: 'FLOAT',
+  spread: 'FLOAT',
+};
+
 export function bindable(
   property: string,
   type: FigmaType,
   value: unknown,
 ): boolean {
+  const layered = /^\d+\/(.+)$/.exec(property);
+  if (layered) return EFFECT_BINDABLE[layered[1] ?? ''] === type;
   if (BINDABLE[property] !== type) return false;
   if (property === 'letter-spacing' || property === 'line-height') {
     return typeof value === 'string' && value.trim().endsWith('px');
@@ -343,9 +360,20 @@ const TYPOGRAPHY_MEMBERS: Record<string, string> = {
   textDecoration: 'text-decoration',
 };
 
-function styleValue(member: unknown): unknown {
-  if (isDimension(member)) return `${member.value}${member.unit}`;
-  if (Array.isArray(member)) return member.map(styleValue).join(', ');
+/**
+ * A style member's value: a length is a px string (rem × 16, as variables hold it). An `em` letter
+ * spacing is a fraction of the style's own font size, so it stays `em` — a design tool reads it as
+ * a percentage.
+ */
+function styleValue(member: unknown, property?: string): unknown {
+  if (isDimension(member)) {
+    return property === 'letter-spacing' && member.unit === 'em'
+      ? `${member.value}em`
+      : pxString(member);
+  }
+  if (Array.isArray(member)) {
+    return member.map((item) => styleValue(item)).join(', ');
+  }
   return member;
 }
 
@@ -839,7 +867,7 @@ export async function buildModelWithDeps(
     versionRule = true,
   ): Promise<FigmaVariable[] | 'style' | undefined> => {
     if (token.type === 'typography' || token.type === 'shadow') {
-      buildStyle(token);
+      await buildStyle(token);
       return 'style';
     }
     const byName = new Map<string, FigmaVariable>();
@@ -958,7 +986,7 @@ export async function buildModelWithDeps(
     return [...byName.values()];
   };
 
-  const buildStyle = (token: Token): void => {
+  const buildStyle = async (token: Token): Promise<void> => {
     const value = token.value;
     const own = new Set([token.set ?? 'tokens']);
     const recordDeps = (files: Set<string>) =>
@@ -988,7 +1016,7 @@ export async function buildModelWithDeps(
             : undefined;
         const plain = lineHeight
           ? `${lineHeight.plain}px`
-          : styleValue(deref(resolved[member], basePaths));
+          : styleValue(deref(resolved[member], basePaths), property);
         // `variable` names a variable that exists — a reference to anything else is
         // materialized, like an alias whose target has no variable.
         const target = dtcg.tokens.isReference(authored)
@@ -1025,27 +1053,102 @@ export async function buildModelWithDeps(
       });
       return;
     }
-    recordDeps(chainFiles(raw, basePaths, own));
     if (token.type === 'shadow') {
-      const layers = Array.isArray(value) ? value : [value];
-      const properties: FigmaStyleProperty[] = layers.flatMap((layer, index) =>
-        layer && typeof layer === 'object'
-          ? Object.entries(layer as Record<string, unknown>).map(
-              ([member, held]) => ({
-                property: layers.length > 1 ? `${index}/${member}` : member,
-                value: styleValue(deref(held, basePaths)),
-              }),
-            )
-          : [],
-      );
-      model.styles.push({
-        kind: 'effect',
-        name: slash(token.path),
-        properties,
-        source: { $type: token.type, $value: token.value },
-        ...deprecationOf(token),
-      });
+      await buildEffect(token, raw, own, recordDeps);
+      return;
     }
+    recordDeps(chainFiles(raw, basePaths, own));
+  };
+
+  /**
+   * A shadow's effect style, in the form a design tool applies: every layer indexed
+   * (`<n>/<member>`), the colour in sRGB and lengths as px strings — as variables hold them — and
+   * `inset` only when true. A member authored as a reference to a variable names it, as a text
+   * style's does, and adds no dependencies. A colour with no sRGB form is never half-written: the
+   * style is left out, with a notice.
+   */
+  const buildEffect = async (
+    token: Token,
+    raw: unknown,
+    own: Set<string>,
+    recordDeps: (files: Set<string>) => void,
+  ): Promise<void> => {
+    const name = slash(token.path);
+    const layers = Array.isArray(token.value) ? token.value : [token.value];
+    // The authored layers, where members may be references. A whole-value reference to another
+    // shadow resolves, and binds nothing.
+    const authoredLayers: unknown[] = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object'
+        ? [raw]
+        : [];
+    const properties: FigmaStyleProperty[] = [];
+    const bound = new Set<string>();
+    for (const [index, layer] of layers.entries()) {
+      if (!layer || typeof layer !== 'object') continue;
+      const authored = (authoredLayers[index] ?? {}) as Record<string, unknown>;
+      for (const [member, held] of Object.entries(
+        layer as Record<string, unknown>,
+      )) {
+        const property = `${index}/${member}`;
+        const resolved = deref(held, basePaths);
+        if (member === 'inset') {
+          if (resolved === true) properties.push({ property, value: true });
+          continue;
+        }
+        const plain =
+          member === 'color'
+            ? await figmaColor(resolved)
+            : styleValue(resolved);
+        if (plain === undefined) {
+          notices.push(
+            `style '${name}' layer ${index}: the colour has no sRGB form`,
+          );
+          return;
+        }
+        const reference = authored[member];
+        const target = dtcg.tokens.isReference(reference)
+          ? dotToSlash(dtcg.tokens.referenceToPath(reference))
+          : undefined;
+        const found =
+          target !== undefined ? variableNames.get(target) : undefined;
+        if (target !== undefined && found !== undefined) {
+          if (bindable(property, found.type, plain)) bound.add(property);
+          properties.push({
+            property,
+            value: plain,
+            variable: target,
+            collection: found.collection,
+          });
+        } else {
+          properties.push({ property, value: plain });
+        }
+      }
+    }
+    // As for a text style: its own file, and every file an UNBOUND member reaches.
+    const files = new Set(own);
+    if (authoredLayers.length === 0) chainFiles(raw, basePaths, files);
+    for (const [index, layer] of authoredLayers.entries()) {
+      if (!layer || typeof layer !== 'object') {
+        chainFiles(layer, basePaths, files);
+        continue;
+      }
+      for (const [member, authored] of Object.entries(
+        layer as Record<string, unknown>,
+      )) {
+        if (!bound.has(`${index}/${member}`)) {
+          chainFiles(authored, basePaths, files);
+        }
+      }
+    }
+    recordDeps(files);
+    model.styles.push({
+      kind: 'effect',
+      name,
+      properties,
+      source: { $type: token.type, $value: token.value },
+      ...deprecationOf(token),
+    });
   };
 
   /**

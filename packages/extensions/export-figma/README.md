@@ -32,12 +32,26 @@ vocabulary:
   its collection, `{ "collection": "core", "name": "font/sans" }`, since one name can
   exist in more than one collection.
 - **Figma is variables and styles**: typography tokens become text styles, shadows
-  become effect styles, each with resolved per-property values. A text-style member
-  authored as a reference to a token that has a variable names it in `variable`, with
-  its `collection`; a reference to anything else is materialized and names none.
+  become effect styles, each with resolved per-property values in the form a design
+  tool applies. A length is a px string, by the same rule as a FLOAT variable
+  (`0.5rem` → `"8px"`). A style member authored as a reference to a token that has a
+  variable names it in `variable`, with its `collection`; a reference to anything else
+  is materialized and names none.
 - A text style **binds** the members a design tool can follow per mode: `font-family`
   (STRING), `font-size`, `font-weight`, a `px` `letter-spacing` and a `px`
-  `line-height` (FLOAT). Text case and decoration never bind.
+  `line-height` (FLOAT). Text case and decoration never bind. An `em` letter spacing is
+  a fraction of the font size: it stays `em` (a design tool reads it as a percentage)
+  and never binds.
+- An effect style holds one property per shadow layer member, named
+  `<layer>/<member>` from `0`, a one-layer shadow included: `0/color`, `0/offsetX`,
+  `0/offsetY`, `0/blur`, `0/spread`, and `0/inset: true` only on an inset layer. The
+  colour is `{r,g,b,a}`, the same conversion as a COLOR variable; the lengths are px
+  strings. The colour binds to a COLOR variable and the lengths to FLOAT ones; `inset`
+  never binds. A colour with no sRGB form leaves the style out, with a notice — a
+  style is never half-written.
+- A style **depends** on its own file and on every file an unbound member reaches. A
+  bound member is resolved per mode by the design tool, so it adds nothing: a shadow
+  whose colour references a brand colour stays one style across compositions.
 - A design tool reads a bound line height as **px**, while a token line height is a
   multiplier. So the variable of a token a text style's `lineHeight` references holds
   the token **translated**: the style's font size × the multiplier, per mode, rounded

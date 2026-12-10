@@ -89,11 +89,11 @@
               "properties": {
                 "property": { "type": "string" },
                 "value": {
-                  "description": "The plain value. A text style's line-height is a px string (\"68px\") when its variable holds the token translated to px, and a unitless multiplier otherwise."
+                  "description": "The plain value, as a design tool applies it. A length is a px string (rem × 16); a text style's em letter-spacing stays em. A text style's line-height is a px string (\"68px\") when its variable holds the token translated to px, and a unitless multiplier otherwise. An effect style's properties are named `<layer>/<member>` from 0: `color` is sRGB `{r,g,b,a}`, `offsetX`/`offsetY`/`blur`/`spread` are px strings, `inset` is `true` and present only on an inset layer."
                 },
                 "variable": {
                   "type": "string",
-                  "description": "The variable this member references (it exists in the model, in `collection`). A design tool binds it when the property takes that variable's type; letter-spacing and line-height bind only when the value is px."
+                  "description": "The variable this member references (it exists in the model, in `collection`). A design tool binds it when the property takes that variable's type; letter-spacing and line-height bind only when the value is px. An effect layer's color binds to a COLOR variable, its lengths to FLOAT ones, and inset never."
                 },
                 "collection": {
                   "type": "string",
