@@ -4,6 +4,7 @@ import type { FigmaDialect, OutputFile } from './dialect';
 import { fingerprintOf } from './fingerprint';
 import { type BuiltComposition, mergeModels } from './merge';
 import { buildModelWithDeps, claimsOf, type TypeContributor } from './model';
+import { applyScopes, type ScopeRule } from './scopes';
 
 /**
  * The `figma` exporter: builds the Figma-shaped model from the resolved composition and emits it
@@ -24,6 +25,20 @@ export interface FigmaOptions {
    * composition) — so a new override never moves a variable a design file is bound to.
    */
   modifiers?: Record<string, { overrides?: 'own-collection' | 'behind-set' }>;
+  /**
+   * In a model of several compositions: `behind` names ONE hidden collection, with a mode per
+   * composition, that every value differing between compositions aliases — so each other
+   * collection keeps only its own modes and a designer sets the composition (the brand) once.
+   * Absent: a collection whose compositions differ gains a mode per composition.
+   */
+  compositions?: { behind?: string };
+  /**
+   * Which pickers offer each variable: rules matched against the variable's name (slash form, `*`
+   * one segment, `**` any number), optionally narrowed to a collection and a type; the first match
+   * wins. With rules, a variable no rule matches — and every hidden one — is offered in no picker.
+   * Absent: no variable says (the design tool's default).
+   */
+  scopes?: ScopeRule[];
 }
 
 const OPTIONS = z
@@ -45,6 +60,17 @@ const OPTIONS = z
       .record(
         z.object({
           overrides: z.enum(['own-collection', 'behind-set']).optional(),
+        }),
+      )
+      .optional(),
+    compositions: z.object({ behind: z.string().min(1).optional() }).optional(),
+    scopes: z
+      .array(
+        z.object({
+          match: z.string().min(1),
+          collection: z.string().optional(),
+          type: z.enum(['COLOR', 'FLOAT', 'STRING', 'BOOLEAN']).optional(),
+          scopes: z.array(z.string()),
         }),
       )
       .optional(),
@@ -124,8 +150,13 @@ export const figmaExporter: Exporter = {
       );
       built.push({ composition: composition.name, model, deps, copies });
     }
-    const model = mergeModels(built, input.target);
+    const model = mergeModels(built, input.target, {
+      ...(options.compositions?.behind !== undefined
+        ? { behind: options.compositions.behind }
+        : {}),
+    });
     model.source.notices.unshift(...new Set(ownershipNotices));
+    applyScopes(model, options.scopes, model.source.notices);
     model.source.fingerprint = await fingerprintOf(model);
     const files: OutputFile[] = [
       {

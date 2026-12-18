@@ -32,6 +32,15 @@ export interface BuiltComposition {
   copies?: string[];
 }
 
+export interface MergeOptions {
+  /**
+   * The name of ONE hidden collection the composition axis sits behind, with a mode per
+   * composition (see `behindCollection`). Absent: a collection whose compositions differ gains a
+   * mode per composition.
+   */
+  behind?: string;
+}
+
 /** Stable JSON (sorted keys) — the only comparison of "do these compositions differ?". */
 export function stable(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -176,7 +185,7 @@ function mergeCollection(
           ...(variable.deprecated !== undefined
             ? { deprecated: variable.deprecated }
             : {}),
-          scopes: variable.scopes,
+          ...(variable.scopes !== undefined ? { scopes: variable.scopes } : {}),
           codeSyntax: variable.codeSyntax,
         };
         byName.set(variable.name, merged);
@@ -245,6 +254,143 @@ function mergeCollection(
   };
 }
 
+/**
+ * A merged collection with the composition axis BEHIND one hidden collection (the
+ * `compositions.behind` option): the collection keeps its names and only its own modes
+ * (`default`, or its contexts); a mode every composition takes from the same place — same files,
+ * same copy, the merge's own structural rule — keeps its value or alias; a mode that comes from
+ * different places aliases an entry in the `behind` collection, which holds each composition's
+ * value or alias in that composition's mode. Built from `mergeCollection`'s output, so its
+ * notices and sentinels are the ones a merge always gives.
+ */
+function behindCollection(
+  merged: FigmaCollection,
+  parts: Part[],
+  depsOf: Map<string, ModelDeps>,
+  behind: { name: string; compositions: string[]; entries: FigmaVariable[] },
+  sentinels: Set<FigmaType>,
+): FigmaCollection {
+  const sources = merged.modeSources ?? {};
+  const contexts: string[] = [];
+  for (const source of Object.values(sources)) {
+    const context = source.context ?? 'default';
+    if (!contexts.includes(context)) contexts.push(context);
+  }
+  const single = contexts.length === 1 && contexts[0] === 'default';
+  /** The merged mode holding a composition's context, if it has one. */
+  const modeOf = (composition: string, context: string) =>
+    Object.entries(sources).find(
+      ([, s]) =>
+        s.composition === composition && (s.context ?? 'default') === context,
+    )?.[0];
+  const has = new Map(
+    parts.map(({ composition, collection }) => [
+      composition,
+      new Set(collection.variables.map((v) => v.name)),
+    ]),
+  );
+  const structural = depsOf.size === behind.compositions.length;
+
+  const variables = merged.variables.map((variable) => {
+    const out: FigmaVariable = {
+      name: variable.name,
+      type: variable.type,
+      valuesByMode: {},
+      ...(variable.source ? { source: variable.source } : {}),
+      ...(variable.deprecated !== undefined
+        ? { deprecated: variable.deprecated }
+        : {}),
+      ...(variable.scopes !== undefined ? { scopes: variable.scopes } : {}),
+      codeSyntax: variable.codeSyntax,
+    };
+    for (const context of contexts) {
+      const modes = behind.compositions.map((c) => modeOf(c, context));
+      const held = behind.compositions.every(
+        (c, i) => modes[i] !== undefined && has.get(c)?.has(variable.name),
+      );
+      const place = (composition: string, mode: string) =>
+        structural
+          ? depsOf.get(composition)?.get(variable.name)?.[context]
+          : stable({
+              alias: variable.alias?.[mode],
+              value:
+                variable.alias?.[mode] === undefined
+                  ? variable.valuesByMode[mode]
+                  : undefined,
+            });
+      const places = behind.compositions.map((c, i) => {
+        const mode = modes[i];
+        return mode === undefined ? undefined : place(c, mode);
+      });
+      const same =
+        held && places[0] !== undefined && places.every((p) => p === places[0]);
+      const [first] = modes;
+      if (same && first !== undefined) {
+        if (variable.valuesByMode[first] !== undefined) {
+          out.valuesByMode[context] = variable.valuesByMode[first];
+        }
+        const alias = variable.alias?.[first];
+        if (alias) out.alias = { ...out.alias, [context]: alias };
+        const file = variable.sources?.[first];
+        if (file !== undefined)
+          out.sources = { ...out.sources, [context]: file };
+        continue;
+      }
+      // Different places: an entry, named after where it sits (as version entries are).
+      const name = single
+        ? `${merged.name}/${variable.name}`
+        : `${merged.name}/${context}/${variable.name}`;
+      const entry: FigmaVariable = {
+        name,
+        type: variable.type,
+        valuesByMode: {},
+        ...(variable.source ? { source: variable.source } : {}),
+        hiddenFromPublishing: true,
+        codeSyntax: {},
+      };
+      behind.compositions.forEach((composition, i) => {
+        const mode = modes[i];
+        const value =
+          mode === undefined ? undefined : variable.valuesByMode[mode];
+        const alias = mode === undefined ? undefined : variable.alias?.[mode];
+        if (value !== undefined) entry.valuesByMode[composition] = value;
+        if (alias) entry.alias = { ...entry.alias, [composition]: alias };
+        const file = mode === undefined ? undefined : variable.sources?.[mode];
+        if (file !== undefined) {
+          entry.sources = { ...entry.sources, [composition]: file };
+        }
+        // A context this composition lacks: never blank — the sentinel, inside the entry.
+        if (value === undefined && !alias) {
+          entry.alias = {
+            ...entry.alias,
+            [composition]: {
+              collection: NOT_AVAILABLE,
+              name: sentinelName(variable.type),
+            },
+          };
+          sentinels.add(variable.type);
+        }
+      });
+      behind.entries.push(entry);
+      out.alias = {
+        ...out.alias,
+        [context]: { collection: behind.name, name },
+      };
+      // The aliased mode's value is inert (the alias wins); it holds the first composition's.
+      const value =
+        first === undefined ? undefined : variable.valuesByMode[first];
+      if (value !== undefined) out.valuesByMode[context] = value;
+    }
+    return out;
+  });
+
+  return {
+    name: merged.name,
+    modes: contexts,
+    variables,
+  };
+}
+
 function mergeStyles(
   built: BuiltComposition[],
   notices: string[],
@@ -303,6 +449,7 @@ function mergeStyles(
 export function mergeModels(
   built: BuiltComposition[],
   target?: string,
+  options: MergeOptions = {},
 ): FigmaModel {
   const notices: string[] = [];
   const multi = built.length > 1;
@@ -326,6 +473,11 @@ export function mergeModels(
   };
   if (!head) return model;
   if (!multi) {
+    if (options.behind !== undefined) {
+      notices.push(
+        'options.compositions.behind applies to a model of several compositions — ignored',
+      );
+    }
     model.collections = head.model.collections;
     model.styles = head.model.styles;
     return model;
@@ -341,6 +493,24 @@ export function mergeModels(
   for (const { model: each } of built) {
     for (const collection of each.collections) {
       if (!names.includes(collection.name)) names.push(collection.name);
+    }
+  }
+
+  // The composition axis behind one hidden collection — unless a collection already has the name.
+  let behind:
+    | { name: string; compositions: string[]; entries: FigmaVariable[] }
+    | undefined;
+  if (options.behind !== undefined) {
+    if (names.includes(options.behind) || options.behind === NOT_AVAILABLE) {
+      notices.push(
+        `options.compositions.behind names '${options.behind}', which a collection already has — merged with a mode per composition`,
+      );
+    } else {
+      behind = {
+        name: options.behind,
+        compositions: built.map((entry) => entry.composition),
+        entries: [],
+      };
     }
   }
 
@@ -371,11 +541,30 @@ export function mergeModels(
           stable(canonical(first.collection)),
     );
     // The whole point: identical collections are left exactly as they are.
+    if (identical) {
+      model.collections.push(first.collection);
+      continue;
+    }
+    const merged = mergeCollection(name, parts, notices, sentinels);
     model.collections.push(
-      identical
-        ? first.collection
-        : mergeCollection(name, parts, notices, sentinels),
+      behind
+        ? behindCollection(merged, parts, depsOf, behind, sentinels)
+        : merged,
     );
+  }
+
+  if (behind && behind.entries.length > 0) {
+    model.collections.push({
+      name: behind.name,
+      modes: behind.compositions,
+      variables: behind.entries,
+      modeSources: Object.fromEntries(
+        behind.compositions.map((composition) => [
+          composition,
+          { composition },
+        ]),
+      ),
+    });
   }
 
   if (sentinels.size > 0) {
@@ -388,7 +577,6 @@ export function mergeModels(
         name: sentinelName(type),
         type,
         valuesByMode: { default: SENTINEL_VALUE[type] },
-        scopes: [],
         codeSyntax: {},
       })),
     });

@@ -220,7 +220,7 @@ test('without a version projection the model is unchanged — no entries', async
   expect(m.collections.map((c) => c.name)).not.toContain('version');
 });
 
-test('a versioned model is a valid draft.07 model', async () => {
+test('a versioned model is a valid draft.08 model', async () => {
   const AjvModule = await import('ajv/dist/2020.js');
   const Ajv = (AjvModule.default ?? AjvModule) as unknown as new (options: {
     strict: boolean;

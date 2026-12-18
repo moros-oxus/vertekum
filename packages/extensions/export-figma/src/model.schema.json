@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "vertekum:figma-model/draft.07",
+  "$id": "vertekum:figma-model/draft.08",
   "title": "Figma-shaped model",
-  "description": "A resolved view of one or more compositions in Figma's vocabulary: collections with modes, variables with per-mode values and alias edges, and styles. Version draft.07 — the version names this contract shape, not the tokens a document holds.",
+  "description": "A resolved view of one or more compositions in Figma's vocabulary: collections with modes, variables with per-mode values and alias edges, and styles. Version draft.08 — the version names this contract shape, not the tokens a document holds.",
   "type": "object",
   "required": ["version", "source", "collections", "styles"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": "draft.07" },
+    "version": { "const": "draft.08" },
     "source": {
       "type": "object",
       "required": ["compositions", "generator", "notices"],
@@ -119,7 +119,7 @@
   "$defs": {
     "variable": {
       "type": "object",
-      "required": ["name", "type", "valuesByMode", "scopes", "codeSyntax"],
+      "required": ["name", "type", "valuesByMode", "codeSyntax"],
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "minLength": 1 },
@@ -163,7 +163,11 @@
           "type": "object",
           "additionalProperties": { "type": "string" }
         },
-        "scopes": { "type": "array", "items": { "type": "string" } },
+        "scopes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Which of the design tool's pickers offer the variable, in its own scope names. Absent = not set (the tool's default: every picker); [] = no picker; a list = those pickers."
+        },
         "codeSyntax": {
           "type": "object",
           "additionalProperties": { "type": "string" }

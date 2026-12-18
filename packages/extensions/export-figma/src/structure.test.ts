@@ -652,13 +652,13 @@ test('semantic: a line-height child aliasing a shared token is materialized, not
   );
 });
 
-test('semantic: the model is a valid draft.07 model', async () => {
+test('semantic: the model is a valid draft.08 model', async () => {
   const m = await model(
     semantic((files) =>
       override(files, 'brand-b', 'leading', { $type: 'number', $value: 1.3 }),
     ),
   );
-  expect(m.version).toBe('draft.07');
+  expect(m.version).toBe('draft.08');
   const AjvModule = await import('ajv/dist/2020.js');
   const Ajv = (AjvModule.default ?? AjvModule) as unknown as new (
     options: object,
@@ -682,5 +682,5 @@ test('a reference that does not resolve in the composition is typed from its raw
     }),
     ['brand-a'],
   );
-  expect(m.version).toBe('draft.07');
+  expect(m.version).toBe('draft.08');
 });

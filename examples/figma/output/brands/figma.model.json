@@ -1,5 +1,5 @@
 {
-  "version": "draft.07",
+  "version": "draft.08",
   "source": {
     "target": "figma-brands",
     "compositions": [
@@ -8,7 +8,7 @@
     ],
     "generator": "@vertekum/ext-export-figma",
     "notices": [],
-    "fingerprint": "sha256:5a171ba8c87c4d3cdbb567256421c49d81e6e033d84788e8a15758c0d09e8584"
+    "fingerprint": "sha256:850ba2827271b94e4897b0c1baed390df97e53d59f22eb81e6ca148356817238"
   },
   "collections": [
     {
@@ -32,7 +32,6 @@
             "$type": "color",
             "$value": "{color.accent}"
           },
-          "scopes": [],
           "codeSyntax": {},
           "alias": {
             "default": {
@@ -97,7 +96,6 @@
               "hex": "#ff2200"
             }
           },
-          "scopes": [],
           "codeSyntax": {},
           "sources": {
             "default/light": "core",
@@ -147,7 +145,6 @@
               "unit": "rem"
             }
           },
-          "scopes": [],
           "codeSyntax": {},
           "sources": {
             "cozy": "core",
@@ -168,7 +165,6 @@
               "unit": "px"
             }
           },
-          "scopes": [],
           "codeSyntax": {},
           "sources": {
             "cozy": "core",

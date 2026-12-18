@@ -75,17 +75,22 @@ vocabulary:
   `$deprecated` reason, or `""` when it gave none. A consumer should **show** it (a
   description, a warning) and keep the entity — a deprecated token still exists. A
   removed token is simply absent from the model.
-- `scopes` and `codeSyntax` are reserved fields; nothing populates them yet.
+- `scopes` says which of the design tool's pickers offer a variable: absent = not set (the
+  tool's default, every picker), `[]` = no picker, a list = those pickers. The target's
+  [`scopes`](#scopes) rules set it; without them it is absent.
+- `codeSyntax` is a reserved field; nothing populates it yet.
 
 ### Versioning
 
 The model's `version` names its **contract** — the shape `model.schema.json`
 accepts — not a package release and not the tokens it holds. While the shape is
-still settling, the version is a draft (`draft.01` … `draft.07`); once the shape
+still settling, the version is a draft (`draft.01` … `draft.08`); once the shape
 is declared stable, it takes a calendar version (`YYYY.MM`). The schema is closed,
 so any change to the shape — an added optional field included — takes a new
 version, as does a change in what a field's values mean (`draft.06`: a line-height
-variable holds px; `draft.07`: references name their collection). Many package releases can share one version. Readers should refuse a version
+variable holds px; `draft.07`: references name their collection; `draft.08`: `scopes` is
+optional, and `[]` means no picker rather than not set). Many package releases can share one
+version. Readers should refuse a version
 they don't know rather than guess at its shape.
 
 ### Several compositions in one model
@@ -209,6 +214,67 @@ A token may carry a value per version beside its `$value`
   modifier's copies when its contexts also load files.
 - A style with a version value can't be versioned (a style has no modes); version its members.
 
+### Compositions behind one collection
+
+In a merged model, every collection whose files differ gains a mode per composition, so a
+designer picks the brand on each of them — and can pick different ones. With `behind`, the
+composition axis sits behind **one** hidden collection instead, and is set once:
+
+```ts
+options: { compositions: { behind: 'brand' } }
+```
+
+- **Every collection keeps its names and only its own modes**: a set's collection one mode
+  (`default`), a modifier's collection its contexts (`light`, `dark`). Nothing a design file binds
+  to is renamed.
+- **A value every composition takes from the same place keeps its value or alias**: the same
+  files, the same copy — the structural rule the merge uses for whole collections, never a
+  comparison of values.
+- **A value that comes from different places aliases an entry** in the `behind` collection, with
+  one mode per composition holding that composition's value or alias. An entry is named after
+  where it sits: `<collection>/<path>` (`theme/color/surface`) for a set's collection,
+  `<collection>/<context>/<path>` (`color-scheme/dark/color/teal/700`) for a modifier's.
+- **Entries are `hiddenFromPublishing`**; the collection's `modeSources` name each mode's
+  composition.
+- **A composition without the value** aliases the ["not available"](#not-available) sentinel in
+  its entry only: with the composition set once, a design file never reaches it.
+- **Unchanged:** shared collections, collections one composition has (`behind-set` copies,
+  version entries, a brand's own sets — an entry reaches them by alias), and styles.
+- A model of one composition ignores the option, and a name a collection already has leaves the
+  merge as without it — each with a notice.
+
+### Scopes
+
+A design tool's pickers offer every variable unless it says otherwise. Rules in the target's
+options say which pickers offer which variables:
+
+```ts
+options: {
+  scopes: [
+    { match: 'color/text/**', collection: 'theme', scopes: ['TEXT_FILL'] },
+    { match: 'color/background/**', collection: 'theme', scopes: ['FRAME_FILL', 'SHAPE_FILL'] },
+    { match: 'space/**', collection: 'theme', scopes: ['GAP'] },
+    { match: 'typography/**/size', collection: 'theme', scopes: ['FONT_SIZE'] },
+  ],
+}
+```
+
+- **`match`** is a pattern over the variable's name as it lands in the tool: `*` matches one
+  segment (or part of one), `**` any number of segments, none included.
+- **`collection`** and **`type`** (`COLOR`, `FLOAT`, `STRING`, `BOOLEAN`) narrow a rule.
+- **The first matching rule wins.** With rules, a variable no rule matches is offered in **no**
+  picker — it can still be bound where something binds it. Hidden variables (copies, entries) and
+  the "not available" sentinels are always in none.
+- **Each scope must suit the variable's type**; one that doesn't is dropped, with a notice naming
+  the rule. `ALL_SCOPES` stands alone.
+
+| Type | Scopes |
+| --- | --- |
+| `COLOR` | `ALL_FILLS`, `FRAME_FILL`, `SHAPE_FILL`, `TEXT_FILL`, `STROKE_COLOR`, `EFFECT_COLOR` |
+| `FLOAT` | `CORNER_RADIUS`, `WIDTH_HEIGHT`, `GAP`, `STROKE_FLOAT`, `EFFECT_FLOAT`, `OPACITY`, `FONT_WEIGHT`, `FONT_SIZE`, `LINE_HEIGHT`, `LETTER_SPACING`, `PARAGRAPH_SPACING`, `PARAGRAPH_INDENT`, `TEXT_CONTENT` |
+| `STRING` | `FONT_FAMILY`, `FONT_STYLE`, `TEXT_CONTENT` |
+| any | `ALL_SCOPES`, alone |
+
 ## Configuration
 
 ```ts
@@ -237,6 +303,8 @@ export default defineConfig({
 | `dialects` | `FigmaDialect[]` | writers run over the model; their files land under `<out>/<dialect-id>/`. The model itself is always emitted. |
 | `types` | `Record<$type, TypeContributor>` | a per-target override for how a type becomes variables (below). Custom types normally arrive already lowered to standard types; a `$type` with no mapping is skipped with a notice in `figma.model.json`. |
 | `modifiers` | `Record<modifier, { overrides: 'own-collection' \| 'behind-set' }>` | where a path a modifier's contexts override lives. `own-collection` (default): the modifier's collection. `behind-set`: the set keeps the variable ([above](#overrides-behind-the-set)). A modifier no composition declares is a notice. |
+| `compositions` | `{ behind?: string }` | in a merged model, the hidden collection the composition axis sits behind ([above](#compositions-behind-one-collection)). Absent: a collection whose compositions differ gains a mode per composition. |
+| `scopes` | `Array<{ match, collection?, type?, scopes }>` | which pickers offer each variable ([above](#scopes)). Absent: `scopes` is absent everywhere. |
 
 ## Dialects
 

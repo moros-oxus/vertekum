@@ -25,9 +25,10 @@ import {
  * release or token content. `draft.NN` while the shape is unstable; `YYYY.MM` once declared stable.
  * The schema is closed, so ANY shape change — an added optional field included — takes a new
  * version, as does a change in what a field's values MEAN (draft.06: a line-height variable holds
- * px; draft.07: references name their collection). A version is spent when a package releases it.
+ * px; draft.07: references name their collection; draft.08: `scopes` is optional, and `[]` means
+ * no picker rather than not set). A version is spent when a package releases it.
  */
-export const MODEL_VERSION = 'draft.07';
+export const MODEL_VERSION = 'draft.08';
 
 export type FigmaType = 'COLOR' | 'FLOAT' | 'STRING' | 'BOOLEAN';
 
@@ -59,8 +60,13 @@ export interface FigmaVariable {
    * decision behind a set's variable). Absent = published.
    */
   hiddenFromPublishing?: true;
-  /** Reserved: nothing populates these yet; the schema keeps their seat. */
-  scopes: string[];
+  /**
+   * Which of the design tool's pickers offer the variable (its own scope names): absent = not set
+   * (the tool's default, every picker), `[]` = none, a list = those. Set by the target's `scopes`
+   * rules (see `scopes.ts`).
+   */
+  scopes?: string[];
+  /** Reserved: nothing populates it yet; the schema keeps its seat. */
   codeSyntax: Record<string, string>;
 }
 
@@ -885,7 +891,6 @@ export async function buildModelWithDeps(
           valuesByMode: {},
           source: { $type: token.type, $value: token.value },
           ...deprecationOf(held),
-          scopes: [],
           codeSyntax: {},
         };
         byName.set(name, variable);
@@ -936,7 +941,6 @@ export async function buildModelWithDeps(
             source: { $type: token.type, $value: token.value },
             // One variable, one deprecation: the token's, as the first mode holds it.
             ...deprecationOf(held),
-            scopes: [],
             codeSyntax: {},
           };
           byName.set(name, variable);

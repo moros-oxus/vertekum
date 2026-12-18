@@ -386,9 +386,9 @@ test('an option naming a modifier no composition declares is a notice', async ()
   );
 });
 
-test('a behind-set model is a valid draft.07 model, and draft.06 is not', async () => {
+test('a behind-set model is a valid draft.08 model, and draft.07 is not', async () => {
   const m = await model(collection({ version: true }), BOTH);
-  expect(m.version).toBe('draft.07');
+  expect(m.version).toBe('draft.08');
   const AjvModule = await import('ajv/dist/2020.js');
   const Ajv = (AjvModule.default ?? AjvModule) as unknown as new (
     options: object,
@@ -399,5 +399,5 @@ test('a behind-set model is a valid draft.07 model, and draft.06 is not', async 
   };
   const validate = new Ajv({ strict: false }).compile(MODEL_SCHEMA);
   expect(validate(m), JSON.stringify(validate.errors)).toBe(true);
-  expect(validate({ ...m, version: 'draft.06' })).toBe(false);
+  expect(validate({ ...m, version: 'draft.07' })).toBe(false);
 });
