@@ -1,5 +1,12 @@
 # @vertekum/ext-token-docs
 
+## 0.19.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @vertekum/core@0.19.0
+
 ## 0.18.1
 
 ### Patch Changes

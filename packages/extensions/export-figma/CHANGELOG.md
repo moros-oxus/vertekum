@@ -1,5 +1,16 @@
 # @vertekum/ext-export-figma
 
+## 0.19.0
+
+### Minor Changes
+
+- [`f17c7be`](https://github.com/moros-oxus/vertekum/commit/f17c7bef580b0bc149411f4656a97ad1cd18129c) Thanks [@tschemmer](https://github.com/tschemmer)! - The Figma model moves to contract `draft.08`. A merged model can set the composition once: `options.compositions.behind` puts every value that differs between compositions behind one hidden collection with a mode per composition, so each other collection keeps its names and only its own modes. Variables can say which design-tool pickers offer them: `options.scopes` rules match variable names and set `scopes`; `scopes` is now optional (absent = not set, `[]` = no picker).
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @vertekum/core@0.19.0
+
 ## 0.18.1
 
 ### Patch Changes
